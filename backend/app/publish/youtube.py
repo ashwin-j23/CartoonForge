@@ -356,6 +356,57 @@ def enforce_made_for_kids(refresh_token: str = "", skip: set[str] | None = None)
     return fixed
 
 
+def hide_old_copies(keep: dict[str, str], refresh_token: str = "", min_secs: int = 181) -> list[dict]:
+    """One public episode per story. `keep` maps each tracked upload's id -> its title. Any OTHER long upload with
+    the same title that is public or still scheduled (a private copy with a publishAt goes public by itself, which
+    is how an old Feathery Friend copy went live next to its re-render) is set to Private, schedule cleared.
+    Only acts while the tracked copy itself is public or scheduled, so the live episode is never left without one.
+    Quota: ~3 units per 50 videos + 50 per fix."""
+    h = {"Authorization": f"Bearer {_access_token(refresh_token)}"}
+    ch = httpx.get("https://www.googleapis.com/youtube/v3/channels", timeout=30, headers=h,
+                   params={"part": "contentDetails", "mine": "true"})
+    ch.raise_for_status()
+    uploads = ch.json()["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids, page = [], None
+    while True:
+        r = httpx.get("https://www.googleapis.com/youtube/v3/playlistItems", timeout=30, headers=h,
+                      params={"part": "contentDetails", "playlistId": uploads, "maxResults": 50, **({"pageToken": page} if page else {})})
+        r.raise_for_status()
+        j = r.json()
+        ids += [i["contentDetails"]["videoId"] for i in j.get("items", [])]
+        page = j.get("nextPageToken")
+        if not page:
+            break
+    vids = []
+    for i in range(0, len(ids), 50):
+        r = httpx.get("https://www.googleapis.com/youtube/v3/videos", timeout=30, headers=h,
+                      params={"part": "snippet,status,contentDetails", "id": ",".join(ids[i:i + 50])})
+        r.raise_for_status()
+        vids += r.json().get("items", [])
+
+    def norm(t: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+    def out_there(v: dict) -> bool:          # public, or private but scheduled to go public
+        st = v.get("status") or {}
+        return st.get("privacyStatus") in ("public", "unlisted") or bool(st.get("publishAt"))
+
+    by_id = {v["id"]: v for v in vids}
+    live_titles = {norm(t) for vid, t in keep.items() if vid in by_id and out_there(by_id[vid])}
+    hidden = []
+    for v in vids:
+        if v["id"] in keep or norm(v["snippet"]["title"]) not in live_titles or not out_there(v):
+            continue
+        m = re.match(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", (v.get("contentDetails") or {}).get("duration") or "")
+        secs = sum(int(x or 0) * k for x, k in zip(m.groups(), (3600, 60, 1))) if m else 0
+        if secs < min_secs:
+            continue
+        update_video(v["id"], refresh_token, privacy="private")
+        hidden.append({"id": v["id"], "title": v["snippet"]["title"], "was": v["status"].get("privacyStatus"),
+                       "scheduled": v["status"].get("publishAt")})
+    return hidden
+
+
 def stuck_uploads(refresh_token: str = "", older_than_h: float = 6, recent: int = 50) -> list[dict]:
     """The channel's recent uploads YouTube never processed: a file it took in but then turned away (e.g. the
     daily upload limit) is left as a private 'Processing will begin shortly' stub that never finishes.

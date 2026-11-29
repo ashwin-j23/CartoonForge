@@ -896,6 +896,18 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
                 out["made_for_kids"] = fixed
             except Exception as e:  # noqa: BLE001
                 out["made_for_kids"] = f"skipped: {str(e)[:120]}"
+            try:                                   # one public copy per episode: old copies stay private, unscheduled
+                from .publish import youtube
+                keep = {(e.get("youtube") or {}).get("id"): (e.get("meta") or {}).get("title") or e.get("topic") or ""
+                        for e in db.query("episodes", in_={"status": ["published"]}, limit=500)
+                        if e.get("kind", "episode") in (None, "episode", "compilation") and (e.get("youtube") or {}).get("id")}
+                hid = youtube.hide_old_copies(keep)
+                for v in hid:
+                    log(f"Old copy of '{v['title'][:60]}' ({v['id']}) was {'scheduled to go public' if v['scheduled'] else v['was']} "
+                        "next to the current episode; set to Private so the channel has it once", level="warn")
+                out["old_copies"] = [v["id"] for v in hid]
+            except Exception as e:  # noqa: BLE001
+                out["old_copies"] = f"skipped: {str(e)[:120]}"
         try:                                       # every heartbeat: clean at 85%+, deep clean every 3 days
             from . import janitor
             out["storage"] = janitor.maintain()
