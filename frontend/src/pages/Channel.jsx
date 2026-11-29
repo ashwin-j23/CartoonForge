@@ -125,6 +125,18 @@ export default function Channel() {
                 </div>
               </div>
             )}
+            {dub.data.waiting?.length > 0 && (
+              <div className="block">
+                <h3 className="h4">Waiting for YouTube's daily upload limit</h3>
+                <p className="muted small">Nothing to fix: YouTube lets this channel upload about 11 videos a day. These go up on their own
+                  {dub.data.paused_until ? <> after <b>{new Date(dub.data.paused_until * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b></> : ' at the next run'}.</p>
+                <ul className="mini-list">
+                  {dub.data.waiting.map((r) => (
+                    <li key={`w${r.episode}${r.lang}`}><span><b>{langName(r.lang)}</b> · {r.title}</span><span className="muted small">Queued</span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {[['Coming up', dub.data.upcoming], ['Live', dub.data.recent], ['Needs attention', dub.data.failed]].map(([name, rows]) => rows?.length > 0 && (
               <div className="block" key={name}>
                 <h3 className="h4">{name}</h3>

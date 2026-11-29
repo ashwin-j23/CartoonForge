@@ -506,7 +506,7 @@ def status() -> dict:
     from .publish import youtube
     db = get_db()
     s = app_settings()
-    out: dict = {"connected": False, "languages": s.get("editions") or [], "upcoming": [], "recent": [], "failed": [],
+    out: dict = {"connected": False, "languages": s.get("editions") or [], "upcoming": [], "recent": [], "failed": [], "waiting": [],
                  "paused_until": float(db.get_setting("dub_paused_until") or 0) if paused() else None}
     if token():
         ch = db.get_setting("dub_channel_cache") or {}
@@ -527,6 +527,8 @@ def status() -> dict:
                    "error": ed.get("error")}
             if ed.get("status") == "published":
                 out["upcoming" if str(ed.get("publish_at")) > now else "recent"].append(row)
+            elif str(ed.get("error") or "").startswith("Waiting"):      # queued (e.g. YouTube's daily limit): nothing to fix
+                out["waiting"].append({**row, "publish_at": None, "goes_at": out["paused_until"]})
             elif ed.get("error"):
                 out["failed"].append(row)
     out["upcoming"].sort(key=lambda r: str(r["publish_at"]))

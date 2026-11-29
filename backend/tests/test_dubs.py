@@ -257,3 +257,19 @@ def test_waiting_dub_shorts_are_shown_when_they_can_go_not_on_their_dubs_time(mo
     a, b = out[0]["publish_at"], out[1]["publish_at"]
     assert a >= (dub + timedelta(hours=12)).isoformat() and b > a          # after its dub, one per slot
     assert out[0]["error"].startswith("Waiting") and out[2]["publish_at"] == dub.isoformat()
+
+
+def test_a_dub_waiting_for_the_upload_limit_is_not_listed_as_needing_attention(monkeypatch):
+    class DB:
+        def get_setting(self, k): return {"dub_paused_until": 4e9}.get(k)
+        def set_setting(self, k, v): pass
+        def query(self, *a, **k):
+            return [{"id": "e", "meta": {"title": "T"}, "editions": {
+                "id": {"status": "planned", "error": "Waiting: the dubbed channel's daily upload limit"},
+                "hi": {"status": "failed", "error": "No natural voice"}}}]
+    monkeypatch.setattr(dubs, "get_db", lambda: DB())
+    monkeypatch.setattr(dubs, "token", lambda: "")
+    monkeypatch.setattr(dubs, "app_settings", lambda: {})
+    s = dubs.status()
+    assert [r["lang"] for r in s["waiting"]] == ["id"] and s["waiting"][0]["goes_at"] == 4e9
+    assert [r["lang"] for r in s["failed"]] == ["hi"]
