@@ -964,7 +964,7 @@ def _render(tl: Timeline, t: float) -> Image.Image:
         _caption(f, sc["words"], t, W, H, False)
     if seg:
         lt = t - seg["start"]
-        if 0.3 < lt < 3.2 and seg["kind"] not in ("hello",):
+        if 0.3 < lt < 3.2 and seg["kind"] not in ("hello",) and seg["start"] >= tl.hook_clean_s:   # no title in the opening
             kb = ease_out((lt - .3) / .5) if lt < 2.6 else 1 - ease_in_out((lt - 2.6) / .6)
             _banner(f, seg["title"], kb, W, H, seg["kind"])
     return f

@@ -106,3 +106,17 @@ def test_opening_is_a_moving_close_up_without_captions(monkeypatch):
     assert said == []                                       # no words over the action in the first 10 s
     shots = tl._shot_cache[next(iter(tl._shot_cache))]
     assert shots[0][0] <= 0.31 and shots[0][1][0] in ("hookface", "sunny")    # first frame: a close-up
+
+
+def test_no_chapter_banner_in_the_opening_when_it_starts_on_a_story(monkeypatch):
+    from app.kids.writer import template_script
+    from app.render import frame
+    from app.render.episode import estimate_audio
+    s = template_script("numbers", "Counting with Hoppy", "preschool", 6, seed=2)
+    s["segments"] = [g for g in s["segments"] if g["kind"] != "hello"]          # a compilation part: no greeting
+    tl = frame.Timeline(s, estimate_audio(s, 24), 480, 270, 24, {})
+    shown = []
+    monkeypatch.setattr(frame, "_banner", lambda *a, **k: shown.append(a[1]))
+    for t in (0.5, 1.5, 2.5):
+        frame._render(tl, t)
+    assert shown == []
