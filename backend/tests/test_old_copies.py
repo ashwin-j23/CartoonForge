@@ -34,3 +34,18 @@ def test_old_public_or_scheduled_copies_are_hidden_and_the_current_one_kept(monk
     out = youtube.hide_old_copies({"NEW": "Feathery Friend 🪶", "GONE": "Belling the Cat"})
     assert [h[0] for h in hidden] == ["OLD", "OLD2"] and all(h[1] == {"privacy": "private"} for h in hidden)
     assert [o["id"] for o in out] == ["OLD", "OLD2"]          # Belling's tracked copy isn't on YouTube: never touched
+
+
+def test_titles_without_latin_letters_never_count_as_the_same_episode(monkeypatch):
+    vids = [_v("A", "हॉपी और दोस्त", "private", "2026-12-03T13:00:00Z"), _v("B", "माउस हाउस", "public")]
+
+    def get(url, **k):
+        if "channels" in url:
+            return R({"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]})
+        if "playlistItems" in url:
+            return R({"items": [{"contentDetails": {"videoId": v["id"]}} for v in vids]})
+        return R({"items": vids})
+    monkeypatch.setattr(youtube, "_access_token", lambda t="": "tok")
+    monkeypatch.setattr(youtube.httpx, "get", get)
+    monkeypatch.setattr(youtube, "update_video", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not hide")))
+    assert youtube.hide_old_copies({"A": "हॉपी और दोस्त"}) == []

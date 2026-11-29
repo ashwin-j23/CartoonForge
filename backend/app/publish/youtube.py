@@ -392,7 +392,7 @@ def hide_old_copies(keep: dict[str, str], refresh_token: str = "", min_secs: int
         return st.get("privacyStatus") in ("public", "unlisted") or bool(st.get("publishAt"))
 
     by_id = {v["id"]: v for v in vids}
-    live_titles = {norm(t) for vid, t in keep.items() if vid in by_id and out_there(by_id[vid])}
+    live_titles = {norm(t) for vid, t in keep.items() if vid in by_id and out_there(by_id[vid])} - {""}   # non-Latin titles: never match
     hidden = []
     for v in vids:
         if v["id"] in keep or norm(v["snippet"]["title"]) not in live_titles or not out_there(v):
