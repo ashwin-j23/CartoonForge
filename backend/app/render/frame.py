@@ -9,6 +9,7 @@ segments change with a soft, flash-safe iris wipe (fully closed for a single fra
 from __future__ import annotations
 
 import bisect
+import re
 import json
 import math
 from functools import lru_cache
@@ -21,7 +22,7 @@ from .characters import sprite, shadow
 from .common import COLOR_NAMES, COLORS, OUT, darken, ease_in_out, ease_out, ease_out_back, fit_text, font, lighten, rounded, text_img
 from .icons import _heart_pts, _star_pts, icon, resolve
 
-ARMS_FOR = {"wave": "wave", "jump": "up", "stretch": "up", "point": "point", "clap": "clap", "dance": "wave",
+ARMS_FOR = {"wave": "wave", "jump": "up", "hop": "wave", "stretch": "up", "point": "point", "clap": "clap", "dance": "wave",
             "think": "down", "sleep": "down", "idle": "down", "walk": "down"}
 CARD_BG = (255, 253, 245)
 ACCENTS = [(255, 150, 60), (90, 150, 240), (240, 90, 120), (90, 190, 110), (160, 110, 220)]   # legacy; see palette.py
@@ -51,6 +52,11 @@ class Timeline:
         band = script.get("age_band", "preschool")
         self.captions_all = settings.get("captions_burned", True) and band in ("early", "big")
         self.captions_song = settings.get("captions_burned", True)
+        # The first seconds decide whether a child from Suggested stays (half left by 0:06 on 28 Nov). For the
+        # opening: close-ups that are already moving for hook_face_s, then no burned-in captions and no text cards
+        # (pre-readers can't read them; a real object bounces in instead) until hook_clean_s.
+        self.hook_face_s = float(settings.get("hook_face_s", 5.0))
+        self.hook_clean_s = float(settings.get("hook_clean_s", 10.0))
         self.title = script.get("title_idea") or script.get("topic", "")
         from ..kids import psychology
         self.pace = psychology.pace(settings.get("_pace") or settings.get("pace"))
@@ -198,10 +204,39 @@ def _wrap_into(panel, text, w, h, y0, size):
         panel.alpha_composite(im, (int(w / 2 - im.width / 2), int(y0 + i * size * 1.15)))
 
 
+PICTURE_CARDS = ("count", "shape", "color", "object")
+
+
+def hook_card(card: dict | None) -> dict | None:
+    """In the opening a text card ('A present!') means nothing to a child who can't read: show the thing itself,
+    big and moving. Picture cards stay; a word card becomes its object (named, or found in its words); a card with
+    nothing to draw is left out."""
+    if not card or card.get("type") in PICTURE_CARDS:
+        return card
+    obj = card.get("object") if card.get("object") and resolve(card["object"]) else None
+    if not obj:
+        words = re.findall(r"[a-z]+", " ".join(str(card.get(k) or "") for k in ("word", "text", "name", "title")).lower())
+        obj = next((resolve(w) for w in words if len(w) >= 3 and resolve(w)), None)
+    return {"type": "object", "object": obj} if obj else None
+
+
+def _draw_object(frame: Image.Image, card: dict, t: float, cx: float, cy: float, h: int, k: float):
+    """The object on its own (no panel, no words): pops in, bounces and wobbles like a toy."""
+    size = max(8, int(h * .62 * k))
+    ic = icon(card["object"], size)
+    ic = ic.rotate(math.sin(t * 3.1) * 7, resample=Image.BILINEAR, expand=True)
+    dy = -abs(math.sin(t * math.pi * 1.5)) * h * .07
+    sh = shadow(int(size * .7))
+    frame.paste(sh, (int(cx - sh.width / 2), int(cy + h * .36 - sh.height / 2)), sh)
+    frame.paste(ic, (int(cx - ic.width / 2), int(cy + dy - ic.height / 2)), ic)
+
+
 def draw_card(frame: Image.Image, card: dict, sc: dict, t: float, cx: float, cy: float, w: int, h: int, appear_at: float):
     k = ease_out_back((t - appear_at) / 0.4)
     if k <= 0.02:
         return
+    if card.get("type") == "object":
+        return _draw_object(frame, card, t, cx, cy, h, k)
     panel = _card_static(_card_key(card), w, h)
     if card.get("type") == "count":
         panel = panel.copy() if panel else None
@@ -262,7 +297,7 @@ def _place(frame, cid, x, ground, t, H, *, speaking, mouth, emotion, action, loo
     sx = sy = 1.0
     dy = math.sin(t * 2 * math.pi * (0.7 + 0.35 * (energy - 1)) + seed) * H * .006 * energy
     dx = 0.0
-    if action in ("jump",) and speaking:
+    if action == "hop" or action == "jump" and speaking:
         ph = (t * 1.6 + seed * .1) % 1
         hop = math.sin(ph * math.pi)
         dy -= hop * H * .07 * min(1.5, energy)
@@ -574,7 +609,7 @@ def _shots(tl: Timeline, si: int, sc: dict, data: dict, on: list, xs: list, card
     """The shot list for this scene: [(start, (name, (cx, cy, zoom), fit))]. Calm = one shot; lively/rapid = cuts.
     Cached per scene (it is the same for every frame of the scene)."""
     cache = tl.__dict__.setdefault("_shot_cache", {})
-    key = (si, W, H)
+    key = (si, W, H, tuple(on))
     if key not in cache:
         cache[key] = _plan_shots(tl, si, sc, data, on, xs, card, speaker, W, H, side)
     return cache[key]
@@ -608,6 +643,7 @@ def _plan_shots(tl, si, sc, data, on, xs, card, speaker, W, H, side):
         cands.append(("two", ((W * xs[0] + W * xs[-1]) / 2, H * .7, min(1.35, zmax)), list(on), 1.2))
 
     fitted = {}
+    hook_end = min(end, tl.hook_face_s) if sc["seg"] == 0 and sc["start"] < getattr(tl, "hook_face_s", 0) else None
 
     def frame_of(c):
         if c[0] not in fitted:
@@ -616,12 +652,25 @@ def _plan_shots(tl, si, sc, data, on, xs, card, speaker, W, H, side):
             fitted[c[0]] = ((fx, fy, fz), (U, A))
         return fitted[c[0]]
 
+    shots, t, last = [], sc["start"], None
+    if hook_end:                                   # the opening: start on a close-up, cut every 1.3-1.9 s
+        first = next((c for c in cands if c[0] in ("face", "sunny")), None) or next((c for c in cands if c[0] == "react"), cands[0])
+        if first[0] == "face":                     # really close: the face fills the picture, not a small figure
+            first = ("hookface", (first[1][0], H * .64, 2.05), first[2], 3.0)
+        close_ups = [first] + [c for c in cands if c[0] in ("face", "sunny", "react", "card") and c[0] != "face"]
+        while t < hook_end - .4:
+            pick = first if not shots else rnd.choice([c for c in close_ups if c[0] != last] or close_ups)
+            f, fit = frame_of(pick)
+            shots.append((t, (pick[0], f, fit)))
+            last = pick[0]
+            t += rnd.uniform(1.3, 1.9)
+        if t >= end - .4:
+            return shots
     if not pc["shot"]:
         z = 1.0 if sc["kind"] != "question" else 1.06
         f, fit = frame_of(("wide", (W / 2, H / 2, z), [], 1))
-        return [(sc["start"], ("wide", f, fit))]
+        return shots + [(t, ("wide", f, fit))]
     lo, hi = pc["shot"]
-    shots, t, last = [], sc["start"], None
     counting = bool(sc.get("reveal"))
     while t < end - .4:
         if sc["kind"] == "question" and t > sc["voice_end"] - .2:
@@ -837,6 +886,9 @@ def _render(tl: Timeline, t: float) -> Image.Image:
     emotion, emo_since = expression.at(track, t)
 
     card = data.get("card")
+    hook = sc["seg"] == 0 and sc["start"] < tl.hook_clean_s
+    if card and hook:
+        card = hook_card(card)
     appear_at = sc["start"]
     if card:
         j = si
@@ -849,6 +901,11 @@ def _render(tl: Timeline, t: float) -> Image.Image:
 
     on = [c for c in data.get("cast", []) if (c in castmod.CAST or c in tl.guests) and c != "sunny"][:3] or [castmod.STAR]
     roles = data.get("roles") or {}
+    # the opening's first seconds are a close-up of whoever talks, alone; the friends pop in after hook_face_s
+    solo = hook and t < tl.hook_face_s and data["speaker"] in on
+    popin = tl.hook_face_s if hook and not solo and t < tl.hook_face_s + .6 else None
+    if solo:
+        on = [data["speaker"]]
     ground = H * .93
     xs = ({1: [.2], 2: [.13, .31], 3: [.09, .22, .35]} if card else {1: [.5], 2: [.36, .64], 3: [.27, .5, .73]})[len(on)]
     sx_speaker = xs[on.index(speaker)] if speaker in on else ((.115 if _sunny_side(tl, sc["seg"]) == "left" else .885) if speaker == "sunny" else .5)
@@ -858,7 +915,7 @@ def _render(tl: Timeline, t: float) -> Image.Image:
     shots = _shots(tl, si, sc, data, on, xs, card, speaker, W, H, side)
     k = max(0, bisect.bisect_right([s[0] for s in shots], t) - 1)
     name, (cx, cy, z), fit = shots[k][1]
-    dof = z >= 1.3 and name in ("face", "react", "speaker", "sunny")
+    dof = z >= 1.3 and name in ("face", "hookface", "react", "speaker", "sunny")
     calm = tl.calm_ep or (seg or {}).get("kind") in palette.CALM_KINDS
     vivid = palette.vivid_cap(tl.band, True) if calm else tl.vivid
     f = (sets.background_blur(set_id, W, H, vivid, calm) if dof else sets.background(set_id, W, H, vivid, calm)).copy()
@@ -872,8 +929,10 @@ def _render(tl: Timeline, t: float) -> Image.Image:
         c_emo, c_since = (emotion, emo_since) if is_sp else expression.listener(track, sc, t, hash(c) % 7, in_pause)
         _place(f, c, W * xf, ground, t, H, speaking=is_sp and talking, mouth=mouth if is_sp else 0,
                emotion=c_emo, changed=c_since,
-               action=data.get("action", "idle") if is_sp else ("dance" if data.get("action") == "dance" else "idle"),
-               look=0 if is_sp else (1 if sx_speaker > xf else -1), appear=first if first > seg["start"] + .01 else None,
+               action=(("hop" if hook and t < tl.hook_face_s and data.get("action", "idle") in ("idle", "walk", "point", "think")
+                     else data.get("action", "idle")) if is_sp else ("dance" if data.get("action") == "dance" else "idle")),
+               look=0 if is_sp else (1 if sx_speaker > xf else -1),
+               appear=popin if popin and not is_sp else (first if first > seg["start"] + .01 else None),
                seed=hash(c) % 7, energy=energy, role=str(roles.get(c, ""))[:22])
 
     s_emo, s_since = (emotion, emo_since) if speaker == "sunny" else expression.listener(track, sc, t, 1, in_pause)
@@ -897,7 +956,9 @@ def _render(tl: Timeline, t: float) -> Image.Image:
     if in_pause:
         kk = (t - sc["voice_end"]) / max(.1, sc["end"] - sc["voice_end"])
         _countdown(f, kk, W * .5 if not card else W * .69, H * .13, H * .06)
-    if sc.get("sing") and tl.captions_song:
+    if t < tl.hook_clean_s:
+        pass                                      # no words over the action in the opening
+    elif sc.get("sing") and tl.captions_song:
         _caption(f, sc["words"], t, W, H, True)
     elif tl.captions_all and talking:
         _caption(f, sc["words"], t, W, H, False)

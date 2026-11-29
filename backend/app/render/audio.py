@@ -148,6 +148,9 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
         regions.append({"start": 0, "end": jingle_len, "kind": "theme"})
     else:
         jingle, jingle_len, t = None, 0.0, 0.3
+        if settings.get("hook_sound", True):           # sound from the very first frame: a bouncy boing + a pop
+            sfx.add(music.sfx("boing"), 0.0, 0.9)
+            sfx.add(music.sfx("pop", 7), 0.18, 0.6)
 
     guests = {g["id"]: g for g in script.get("characters") or [] if g.get("id")}
 
@@ -278,6 +281,8 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
 
     if jingle is not None:
         put(jingle, 0, 0.9, 0.01)
+    elif regions and regions[0]["start"] <= 0.35 and settings.get("hook_sound", True):
+        regions[0] = {**regions[0], "start": 0.0, "hook": True}      # the music is already playing at frame 1
     put(outro, regions[-1]["start"], 0.8, 0.05)
     for r in regions:
         dur = r["end"] - r["start"]
@@ -291,7 +296,7 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
         else:
             g = level * (1.5 if r.get("seg") == "movement" else 0.6 if r["mood"] in ("calm", "bedtime") else 1.0)
             put(music.bed(r["mood"], seed + str(int(r["start"])), dur + 0.4, tempo if r["mood"] not in ("calm", "bedtime") else 1.0),
-                r["start"], g)
+                r["start"], g, 0.02 if r.get("hook") else 0.35)
 
     v = voice.buf[:n]
     if len(v) < n:

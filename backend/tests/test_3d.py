@@ -17,6 +17,7 @@ def _tl():
 
 def test_frame_states_cover_intro_scenes_and_outro():
     s, snd, tl = _tl()
+    tl.jingle = 4.0                  # episodes open in the action now; the logo intro only with 'opening_jingle'
     intro = three_d.frame_state(tl, 1.0)
     assert intro["mode"] == "intro" and any(c[0] == "hoppy" for c in intro["chars"])
     mid = three_d.frame_state(tl, snd["scenes"][3]["start"] + .3)

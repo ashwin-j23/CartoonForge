@@ -120,7 +120,7 @@ def flash_check(lum: list[float], rate: float) -> dict:
 def estimate_audio(script: dict, fps: int) -> dict:
     """A timeline from word counts (no TTS) so the dashboard can preview any frame of a script instantly."""
     b = psychology.band(script["age_band"])
-    t = 4.0
+    t = 0.3                                        # like the real render: in the action at 0.3 s, no opening card
     scenes, segs = [], []
     for si, seg in enumerate(script["segments"]):
         if si:
@@ -138,7 +138,7 @@ def estimate_audio(script: dict, fps: int) -> dict:
             t = end
         segs.append({"title": seg["title"], "kind": seg["kind"], "set": seg.get("set"), "start": s0, "end": t})
     mouth = np.array([.6 if int(i / 3) % 2 else .1 for i in range(int((t + 6) * fps) + 1)], np.float32)
-    return {"scenes": scenes, "segments": segs, "mouth": mouth, "duration": t + 6, "jingle": 4.0, "outro_start": t + .3}
+    return {"scenes": scenes, "segments": segs, "mouth": mouth, "duration": t + 6, "jingle": 0.0, "outro_start": t + .3}
 
 
 def preview(script: dict, settings: dict, t: float, timeline: list | None = None, scale: float = .5) -> Image.Image:

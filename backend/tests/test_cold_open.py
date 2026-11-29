@@ -81,3 +81,28 @@ def test_trends_use_the_channels_age_band():
     from app.kids import categories, planner
     assert planner._band("preschool", categories.get("world")) == "preschool"
     assert planner._band("preschool", categories.get("puzzles")) in categories.get("puzzles")["bands"]
+
+
+def test_opening_shows_things_not_words():
+    from app.render.frame import hook_card
+    assert hook_card({"type": "text", "text": "A present!"}) == {"type": "object", "object": "present"}   # the 28 Nov case
+    assert hook_card({"type": "word", "word": "Zzqx"}) is None                       # nothing to draw: no card
+    assert hook_card({"type": "count", "n": 3, "object": "apple"})["type"] == "count"   # already a picture
+    assert hook_card({"type": "text", "text": "hi", "object": "star"}) == {"type": "object", "object": "star"}
+
+
+def test_opening_is_a_moving_close_up_without_captions(monkeypatch):
+    from app.kids.writer import template_script
+    from app.render import frame
+    from app.render.episode import estimate_audio
+    s = template_script("numbers", "Counting with Hoppy", "preschool", 6, seed=2)
+    snd = estimate_audio(s, 24)
+    tl = frame.Timeline(s, snd, 480, 270, 24, {"captions_burned": True})
+    tl.captions_all = True
+    said = []
+    monkeypatch.setattr(frame, "_caption", lambda *a, **k: said.append(a[2]))
+    for t in (0.1, 2.0, 4.0, 9.0):
+        frame._render(tl, t)
+    assert said == []                                       # no words over the action in the first 10 s
+    shots = tl._shot_cache[next(iter(tl._shot_cache))]
+    assert shots[0][0] <= 0.31 and shots[0][1][0] in ("hookface", "sunny")    # first frame: a close-up
