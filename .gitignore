@@ -61,3 +61,6 @@ frontend/dist/
 .ripgreprc
 research_notes/
 reports/
+
+# ---- private session notes for Claude (never push)
+SESSION-MEMORY.md
