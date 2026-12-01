@@ -161,7 +161,8 @@ def channel_name() -> str:
             db.set_setting("dub_channel_cache", ch)
         except Exception:  # noqa: BLE001
             pass
-    return ch.get("title") or f"{app_settings().get('channel_name', 'Croakaboo')} World"
+    want = f"{app_settings().get('channel_name', 'Croakaboo')} World"
+    return want if want.split()[0] not in (ch.get("title") or "") else (ch.get("title") or want)   # after a rebrand: the new name
 
 
 def thumb(ep: dict, lang: str, out: Path) -> Path:
