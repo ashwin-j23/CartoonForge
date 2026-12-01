@@ -51,10 +51,13 @@ def test_about_a_short_a_day_never_a_repeat_clip():
     assert pipeline.shorts_wanted("a") == 4                      # first episode of the week: 4 cuts
     for _ in range(4):
         db.insert("episodes", {"kind": "short", "parent_id": "a"})
-    assert pipeline.shorts_wanted("b") == 3                      # second episode: 3 more = 7 that week
+    assert pipeline.shorts_wanted("b") == 4                      # second episode: 4 more (14 a week)
     two = db.insert("episodes", {"kind": "episode", "song_regions": [{"start": 100, "end": 190}],
                                  "timeline": [{"kind": "story", "start": 20, "end": 60}]})
     assert pipeline.shorts_wanted(two["id"]) == 2                # only 2 distinct cuts -> 2 Shorts, no duplicate
+    for _ in range(9):
+        db.insert("episodes", {"kind": "short", "parent_id": "c"})
+    assert pipeline.shorts_wanted("d") == 1                      # 13 that week: 1 more = 14
     p = {"song_regions": [{"start": 100, "end": 190}], "timeline": [{"kind": "story", "start": 20, "end": 60},
                                                                      {"kind": "game", "start": 110, "end": 150}]}
     cuts = pipeline._short_cuts(p)

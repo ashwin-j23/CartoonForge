@@ -49,11 +49,13 @@ def test_bedtime_episodes_take_the_last_slot_of_the_day():
     assert datetime.fromisoformat(at).astimezone(ZoneInfo(s["timezone"])).strftime("%H:%M") == max(s["post_times"])
 
 
-def test_one_short_a_day_and_never_on_top_of_an_episode():
+def test_two_shorts_a_day_and_never_on_top_of_an_episode():
     db = get_db()
     at = datetime(2030, 1, 1, 15, 0, tzinfo=timezone.utc)
     db.insert("episodes", {"kind": "short", "status": "approved", "topic": "A", "publish_at": at.isoformat(timespec="seconds")})
-    assert pipeline.short_slot(at + timedelta(hours=3)).startswith("2030-01-02T18:00")   # that day has its Short
+    assert pipeline.short_slot(at + timedelta(hours=3)).startswith("2030-01-01T18:00")   # room for a second Short
+    db.insert("episodes", {"kind": "short", "status": "approved", "topic": "B", "publish_at": (at + timedelta(hours=3)).isoformat(timespec="seconds")})
+    assert pipeline.short_slot(at + timedelta(hours=5)).startswith("2030-01-02T20:00")   # that day has its two
     db.insert("episodes", {"kind": "episode", "status": "approved", "topic": "E",
                            "publish_at": datetime(2030, 1, 3, 13, 0, tzinfo=timezone.utc).isoformat(timespec="seconds")})
     assert pipeline.short_slot(datetime(2030, 1, 3, 13, 10, tzinfo=timezone.utc)).startswith("2030-01-03T14:10")   # an hour clear of it

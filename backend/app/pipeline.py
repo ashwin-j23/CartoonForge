@@ -521,9 +521,10 @@ SHORT_GAP = timedelta(minutes=60)    # no two videos go live closer than this: e
 
 
 def short_slot(at: datetime) -> str:
-    """`at`, or the first later time with no other video within SHORT_GAP and no other Short on the same day:
-    one Short a day, so each gets the Shorts feed's whole test window to itself."""
+    """`at`, or the first later time with no other video within SHORT_GAP and fewer than `shorts_per_day` Shorts
+    that day: each still gets hours of the Shorts feed's test window to itself."""
     db = get_db()
+    per_day = max(1, int(app_settings().get("shorts_per_day", 2)))
     rows = db.query("episodes", in_={"status": ["approved", "publishing"]}, limit=500)
     rows += db.query("episodes", eq={"status": "published"}, limit=200)
     used = [(_parse(e.get("publish_at") if e.get("status") != "published" else e.get("published_at")),
@@ -531,7 +532,7 @@ def short_slot(at: datetime) -> str:
     used = [(u, short) for u, short in used if u]
     at = at.astimezone(timezone.utc).replace(second=0, microsecond=0)
     for _ in range(24 * 60):
-        if any(short and u.date() == at.date() for u, short in used):
+        if sum(1 for u, short in used if short and u.date() == at.date()) >= per_day:
             at += timedelta(days=1)
         elif any(abs(at - u) < SHORT_GAP for u, _ in used):
             at += timedelta(minutes=30)
