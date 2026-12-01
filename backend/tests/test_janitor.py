@@ -107,3 +107,21 @@ def test_a_scheduled_compilation_takes_its_slot(monkeypatch):
     slot = pipeline.free_slots(1)[0]
     db.insert("episodes", {"kind": "compilation", "status": "published", "topic": "C", "published_at": slot})
     assert slot not in pipeline.free_slots(3)
+
+
+def test_categories_are_weighted_by_watch_time_not_percent_alone(monkeypatch):
+    from app.kids import planner
+    db = get_db()
+    for e in db.query("episodes", limit=1000):
+        db.delete("episodes", e["id"])
+    db.set_setting("category_perf", {"stories": {"avg_pct": 6.0, "n": 4, "mins_per_ep": 1400.0},
+                                     "dinosaurs": {"avg_pct": 22.0, "n": 2, "mins_per_ep": 40.0}})
+    w = planner.weights()
+    assert w["stories"] > w["dinosaurs"]                 # 2-3K-view stories beat a 17-view topic with a high %
+
+
+def test_december_plans_christmas_episodes():
+    from datetime import date
+    from app.kids import planner
+    themes = [e["theme"] for e in planner.upcoming(30, date(2026, 12, 1))]
+    assert any("Christmas" in t for t in themes)

@@ -693,15 +693,17 @@ def refresh_analytics() -> dict:
         if st:
             db.update("episodes", e["id"], {"stats": st})
         if e.get("kind", "episode") == "episode" and "avg_pct" in st:
-            p = perf.setdefault(e["category"], {"sum": 0.0, "n": 0})
+            p = perf.setdefault(e["category"], {"sum": 0.0, "n": 0, "mins": 0.0})
             p["sum"] += st["avg_pct"]
             p["n"] += 1
+            p["mins"] += float(st.get("views") or 0) * float(st.get("avg_s") or 0) / 60
     try:
         from . import dubs
         dubs.refresh_stats()
     except Exception as e:  # noqa: BLE001
         log(f"Dubbed channel stats not read: {str(e)[:150]}", "warn")
-    db.set_setting("category_perf", {k: {"avg_pct": v["sum"] / v["n"], "n": v["n"]} for k, v in perf.items()})
+    db.set_setting("category_perf", {k: {"avg_pct": v["sum"] / v["n"], "n": v["n"], "mins_per_ep": round(v["mins"] / v["n"], 1)}
+                                     for k, v in perf.items()})
     # reinforcement: re-score the variants, then learn which segment kinds hold children (retention curves)
     from .kids import optimizer
     learned = optimizer.learn()

@@ -38,8 +38,14 @@ CALENDAR = [
     (11, 13, "World Kindness Day", "feelings"),
     (11, 20, "Children's Day: kids around the world", "world"),
     (11, 25, "Saying thank you: gratitude around the world", "feelings"),
+    (12, 6, "Christmas bedtime story: Hoppy and the sleepy snowman", "bedtime"),
+    (12, 9, "Counting Christmas presents under the tree, 1 to 10", "numbers"),
     (12, 10, "Winter festivals around the world", "world"),
+    (12, 13, "Christmas freeze dance: jingle, stop and go!", "music_move"),
+    (12, 16, "The little fir tree: a Christmas fable about sharing", "stories"),
+    (12, 19, "Christmas colors: red, green, gold and white", "colors_shapes"),
     (12, 21, "The longest night: stars, moon and sleepy animals", "bedtime"),
+    (12, 23, "Christmas Eve bedtime story: waiting for the morning", "bedtime"),
 ]
 
 DEFAULT_WEIGHTS = {"numbers": 1.2, "abc": 1.2, "colors_shapes": 1.0, "animals": 1.3, "stories": 1.2, "bedtime": 1.0,
@@ -70,15 +76,18 @@ def remember(topic: str, category: str, episode_id: str) -> None:
 
 
 def weights() -> dict[str, float]:
-    """Base mix x settings override x performance (avg view % per category, damped)."""
+    """Base mix x settings override x performance, damped. Performance is watch minutes per episode (reach x how long
+    children stay): % watched alone made 17-view topics look best while the 2-3K-view stories looked weak."""
     s = app_settings()
     w = {**DEFAULT_WEIGHTS, **{k: float(v) for k, v in (s.get("category_mix") or {}).items()}}
     perf = get_db().get_setting("category_perf", {}) or {}
+    key = "mins_per_ep" if perf and all("mins_per_ep" in p for p in perf.values()) else "avg_pct"
     if perf:
-        avg = sum(p["avg_pct"] for p in perf.values()) / len(perf) or 1
+        avg = sum(p[key] for p in perf.values()) / len(perf) or 1
         for cid, p in perf.items():
             if cid in w and p.get("n", 0) >= 2:
-                w[cid] *= max(0.6, min(1.6, (p["avg_pct"] / avg) ** 0.7))   # damped: variety always wins a slot
+                lo, hi, k = (0.5, 2.0, 0.5) if key == "mins_per_ep" else (0.6, 1.6, 0.7)
+                w[cid] *= max(lo, min(hi, (max(p[key], 0.01) / avg) ** k))   # damped: variety always wins a slot
     recent = [e.get("category") for e in get_db().query("episodes", limit=6)]
     for i, cid in enumerate(recent):                     # don't run the same category back to back
         if cid in w:
