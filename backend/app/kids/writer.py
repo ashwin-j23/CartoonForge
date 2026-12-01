@@ -91,16 +91,21 @@ def outline(category: dict, topic: str, band_id: str, minutes: float, lang: str 
             "happening; slow scene-setting comes later.\n"
             f"Minutes must add up to about {minutes:.0f}. hello ≈ 0.2, goodbye ≈ 0.25, recap ≈ 0.5, songs ≈ 1.2-1.6, "
             f"others share the rest (each 1.5-{b['segment'] + 0.6:.1f}).")
-    data, _ = complete_json(system, user + "\nReturn compact (minified) JSON.", temperature=0.8, max_tokens=6000,
-                            salvage=False)
-    if isinstance(data, list):                         # some models answer with the bare list
-        data = {"segments": data}
-    if not isinstance(data, dict):
-        raise ValueError("outline was not a JSON object")
-    segs = [s for s in data.get("segments") or [] if isinstance(s, dict)]
-    data["segments"] = segs
-    if len(segs) < 5:
-        raise ValueError("outline too short")
+    for attempt in range(2):                           # a model sometimes answers with a stub: ask once more
+        data, _ = complete_json(system, user + "\nReturn compact (minified) JSON.", temperature=0.8, max_tokens=6000,
+                                salvage=False)
+        if isinstance(data, list):                     # some models answer with the bare list
+            data = {"segments": data}
+        if not isinstance(data, dict):
+            if attempt:
+                raise ValueError("outline was not a JSON object")
+            continue
+        segs = [s for s in data.get("segments") or [] if isinstance(s, dict)]
+        data["segments"] = segs
+        if len(segs) >= 5:
+            break
+        if attempt:
+            raise ValueError("outline too short")
     for s in segs:
         s["kind"] = s.get("kind") if s.get("kind") in categories.SEGMENT_KINDS else "learn"
         s["set"] = s.get("set") if s.get("set") in _sets() else category["sets"][0]
