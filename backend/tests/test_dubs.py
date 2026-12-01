@@ -273,3 +273,81 @@ def test_a_dub_waiting_for_the_upload_limit_is_not_listed_as_needing_attention(m
     s = dubs.status()
     assert [r["lang"] for r in s["waiting"]] == ["id"] and s["waiting"][0]["goes_at"] == 4e9
     assert [r["lang"] for r in s["failed"]] == ["hi"]
+
+
+def _bl_ep(i, views, eds=None, archived=True):
+    return {"id": i, "status": "published", "kind": "episode", "archived": archived, "language": "en",
+            "script": _script(), "timeline": [{"start": 0}], "stats": {"views": views}, "editions": eds or {},
+            "published_at": "2026-11-20T13:00:00+00:00", "meta": {"title": i}}
+
+
+def test_backlog_order_finishes_started_episodes_then_most_watched(monkeypatch):
+    s = {"editions": ["es", "hi", "pt", "id"]}
+    rows = [_bl_ep("low", 10), _bl_ep("top", 3000), _bl_ep("part", 0, {"es": {"status": "published"}}),
+            _bl_ep("fresh", 9999, archived=False), _bl_ep("done", 5000, {lg: {"status": "published"} for lg in s["editions"]})]
+    assert [e["id"] for e in dubs.backlog_queue(rows, s)] == ["part", "top", "low"]
+    assert dubs._order(["es", "hi", "pt", "id"]) == ["hi", "id", "es", "pt"]
+
+
+def test_backlog_draws_one_picture_and_dubs_every_language_without_shorts(monkeypatch, tmp_path):
+    from app import config
+    from app.render import episode as epr
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path)
+    monkeypatch.setattr(dubs, "token", lambda: "tok")
+    monkeypatch.setattr(dubs, "paused", lambda: False)
+    monkeypatch.setattr(dubs, "ai_room", lambda: 300)
+    monkeypatch.setattr(dubs, "app_settings", lambda: {"editions": ["es", "hi", "pt", "id"]})
+    monkeypatch.setattr(dubs, "backlog_queue", lambda: [_bl_ep("top", 3000)])
+
+    class DB:
+        st = {}
+        def get_setting(self, k, d=None): return self.st.get(k, d)
+        def set_setting(self, k, v): self.st[k] = v
+    monkeypatch.setattr(dubs, "get_db", lambda: DB())
+    import app.pipeline as pl
+    monkeypatch.setattr(pl, "palette_for", lambda ep, s: "x")
+    drawn = []
+    monkeypatch.setattr(epr, "render", lambda sc, rs, work, log: drawn.append(sc) or {"video": tmp_path / "p.mp4", "segments": [{"start": 0, "lines": []}]})
+    calls = []
+    monkeypatch.setattr(dubs, "make", lambda eid, lg, pic, log=None, base=None, short=True: calls.append((lg, short, base["timeline"])) or {"status": "published"})
+    out = dubs.backlog(4000, lambda *a: None)
+    assert len(drawn) == 1 and all(g["kind"] != "hello" for g in drawn[0]["segments"])      # greeting left out
+    assert [c[0] for c in calls] == ["hi", "id", "es", "pt"] and not any(c[1] for c in calls)
+    assert out == [f"top:{lg}:published" for lg in ("hi", "id", "es", "pt")]
+    monkeypatch.setattr(dubs, "ai_room", lambda: 50)                                         # English keeps its AI share
+    assert dubs.backlog(4000, lambda *a: None) == []
+    monkeypatch.setattr(dubs, "ai_room", lambda: 300)
+    assert dubs.backlog(1000, lambda *a: None) == []                                         # not enough time for a picture
+
+
+def test_ai_busy_does_not_use_up_a_dubs_tries(monkeypatch, tmp_path):
+    from app import config
+    from app.llm.router import LLMError
+    store = {"e": {"id": "e", "editions": {"hi": {"status": "planned", "tries": 1}}}}
+
+    class DB:
+        def get(self, t, i): return store[i]
+        def update(self, t, i, p): store[i] = {**store[i], **p}
+        def get_setting(self, k, d=None): return d
+        def set_setting(self, k, v): pass
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path)
+    monkeypatch.setattr(dubs, "get_db", lambda: DB())
+    monkeypatch.setattr(dubs, "token", lambda: "tok")
+    monkeypatch.setattr(dubs, "_height", lambda p: 1080)
+    monkeypatch.setattr(dubs, "render", lambda *a, **k: (_ for _ in ()).throw(LLMError("Daily AI call budget reached (300).")))
+    ed = dubs.make("e", "hi", tmp_path / "p.mp4", log=lambda m: None)
+    assert ed["status"] == "planned" and ed["tries"] == 1 and ed["error"].startswith("Waiting")
+
+
+def test_backlog_skips_the_episode_another_worker_is_dubbing(monkeypatch):
+    import time as _t
+
+    class DB:
+        def get_setting(self, k, d=None): return {"episode": "top", "until": _t.time() + 999} if k == "dub_backlog_claim" else d
+        def set_setting(self, k, v): pass
+    monkeypatch.setattr(dubs, "get_db", lambda: DB())
+    monkeypatch.setattr(dubs, "token", lambda: "tok")
+    monkeypatch.setattr(dubs, "paused", lambda: False)
+    monkeypatch.setattr(dubs, "ai_room", lambda: 300)
+    monkeypatch.setattr(dubs, "backlog_queue", lambda: [_bl_ep("top", 3000)])
+    assert dubs.backlog(4000, lambda *a: None) == []

@@ -25,6 +25,8 @@ LEAD_DAYS = 3          # an approved episode is dubbed this many days before it 
 MAX_TRIES = 3
 LIMIT_PAUSE_H = 24     # YouTube's daily upload cap for the channel was hit: no dubbing until it resets
 TIGHT_MAX = .12        # more lines than this that don't fit their time: the dub is not good enough to publish
+BACKLOG_LANGS = ("hi", "id", "es", "pt")   # older episodes: India and Indonesia watch most (Studio, 29 Nov)
+BACKLOG_MIN_S = 2400   # a backlog episode needs a fresh 1080p picture (~20 min) + its dubs: start one only with this much time
 
 
 def token() -> str:
@@ -188,11 +190,12 @@ def _save(eid: str, lang: str, patch: dict) -> dict:
     return eds[lang]
 
 
-def make(eid: str, lang: str, picture: Path | None = None, log=print) -> dict:
-    """Dub one episode into one language and upload it, scheduled, to the dubbed channel."""
+def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict | None = None, short: bool = True) -> dict:
+    """Dub one episode into one language and upload it, scheduled, to the dubbed channel.
+    base: script + timeline of a picture rendered again for dubbing (backlog), used instead of the stored ones."""
     from .publish import youtube
     db = get_db()
-    ep = db.get("episodes", eid)
+    ep = {**db.get("episodes", eid), **(base or {})}
     tries = int(((ep.get("editions") or {}).get(lang) or {}).get("tries") or 0) + 1
     _save(eid, lang, {"status": "rendering", "tries": tries, "error": None, "started": time.time()})
     work = config.WORK_DIR / f"dub-{eid}-{lang}"
@@ -221,7 +224,8 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print) -> dict:
         except Exception as e:  # noqa: BLE001  (a playlist is a bonus)
             log(f"Dub playlist: {str(e)[:120]}")
         try:                                                    # its Short goes out later, after the dub
-            ed = make_short(get_db().get("episodes", eid), lang, video, script, work, log) or ed
+            if short:
+                ed = make_short({**get_db().get("episodes", eid), **(base or {})}, lang, video, script, work, log) or ed
         except Exception as e:  # noqa: BLE001  (a Short is a bonus: the dub itself is out)
             log(f"{languages.name(lang)} dub Short not cut: {str(e)[:200]}")
         return ed
@@ -232,6 +236,10 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print) -> dict:
             log(f"{languages.name(lang)} dub waits: YouTube's daily upload limit for the dubbed channel was reached; "
                 f"dubbing resumes in {LIMIT_PAUSE_H} h")
             return _save(eid, lang, {"status": "planned", "tries": tries - 1, "error": "Waiting: the dubbed channel's daily upload limit"})
+        from .llm.router import LLMBusy
+        if isinstance(e, LLMBusy) or "Daily AI call budget" in str(e) or "rate-limited" in str(e):
+            log(f"{languages.name(lang)} dub waits: the AI translator is busy or today's AI budget is used; it is tried again later")
+            return _save(eid, lang, {"status": "planned", "tries": tries - 1, "error": "Waiting: the AI translator (busy or today's budget used)"})
         log(f"{languages.name(lang)} dub failed (try {tries} of {MAX_TRIES}): {str(e)[:250]}")
         return _save(eid, lang, {"status": "failed" if tries >= MAX_TRIES else "planned", "error": str(e)[:250]})
     finally:
@@ -299,6 +307,85 @@ def clear_stuck(log=print) -> list[str]:
     return gone
 
 
+def backlog_queue(rows: list[dict] | None = None, s: dict | None = None) -> list[dict]:
+    """Published episodes that are only kept as a 540p preview and still miss dubs, in the order they get dubbed:
+    episodes already partly dubbed first (finish what was started), then the most-watched in English."""
+    s = s or app_settings()
+    rows = rows if rows is not None else get_db().query("episodes", eq={"status": "published"}, limit=500)
+    out = [e for e in rows if e.get("archived") and e.get("script") and e.get("timeline") and wanted(e, s)]
+    started = lambda e: any((x or {}).get("status") == "published" for x in (e.get("editions") or {}).values() if isinstance(x, dict))  # noqa: E731
+    out.sort(key=lambda e: (not started(e), -int((e.get("stats") or {}).get("views") or 0), str(live_at(e))))
+    return out
+
+
+BACKLOG_AI = 120       # AI calls that must be left today before a backlog episode starts (the English channel keeps its share)
+
+
+def ai_room() -> int:
+    """AI calls left today (the app's daily budget), 0 while every provider is cooling down."""
+    from datetime import date
+    from .llm import router
+    if router.busy_until() > time.time():
+        return 0
+    cap = int(app_settings().get("llm_daily_budget", 300) or 0)
+    if cap <= 0:
+        return 10 ** 6
+    return cap - int(get_db().get_setting(f"llm_usage_{date.today().isoformat()}", 0) or 0)
+
+
+def _order(langs: list[str]) -> list[str]:
+    return sorted(langs, key=lambda lg: BACKLOG_LANGS.index(lg) if lg in BACKLOG_LANGS else len(BACKLOG_LANGS))
+
+
+def backlog(budget_s: float, log=print) -> list[str]:
+    """One older episode per run: its stored copy is only a 540p preview, so the picture is drawn again in 1080p from
+    the stored script (the long greeting left out, the new first seconds), every missing language is dubbed from it,
+    then the picture is deleted. Nothing is stored. Backlog dubs get no Short: the daily upload limit goes to the
+    long dubs (watch time)."""
+    import copy
+    from .kids import writer
+    from .pipeline import palette_for
+    from .render import episode as epr
+    if not token() or paused() or budget_s < BACKLOG_MIN_S or ai_room() < BACKLOG_AI:
+        return []
+    db = get_db()
+    claim = db.get_setting("dub_backlog_claim") or {}
+    busy = claim.get("episode") if float(claim.get("until") or 0) > time.time() else None   # another worker has it
+    q = [e for e in backlog_queue() if e["id"] != busy]
+    if not q:
+        return []
+    ep, t0, s, done = q[0], time.time(), app_settings(), []
+    db.set_setting("dub_backlog_claim", {"episode": ep["id"], "until": time.time() + budget_s + 600})
+    sc = copy.deepcopy(ep["script"])
+    segs = [g for g in sc["segments"] if g["kind"] != "hello"] or sc["segments"]
+    first = segs[0]["scenes"]
+    while len(first) > 3 and writer.SLOW_START.search(first[0]["text"]):
+        first.pop(0)
+    sc["segments"] = segs
+    var = ep.get("variant") or {}
+    rs = {**s, "_meta": ep.get("meta") or {}, "_pace": var.get("pace") or s.get("pace"), "_thumb": var.get("thumb", "face"),
+          "_style": "classic", "_animation": "code", "_palette": ep.get("rendered_palette") or palette_for(ep, s)}
+    work = config.WORK_DIR / f"dubpic-{ep['id']}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        log(f"Dub backlog: drawing '{(ep.get('meta') or {}).get('title', ep.get('topic', ''))[:60]}' again in 1080p for its dubs", ep["id"])
+        r = epr.render(sc, rs, work, lambda m: None)
+        base = {"script": sc, "timeline": r["segments"]}
+        for lg in _order(wanted(ep, s)):
+            if paused() or time.time() - t0 > budget_s - 420:
+                break
+            ed = make(ep["id"], lg, r["video"], log=lambda m, e=ep["id"]: log(m, e), base=base, short=False)
+            done.append(f"{ep['id']}:{lg}:{ed['status']}")
+    except Exception as e:  # noqa: BLE001
+        log(f"Dub backlog: '{ep['id']}' not drawn again: {str(e)[:200]}", ep["id"])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        if (db.get_setting("dub_backlog_claim") or {}).get("episode") == ep["id"]:
+            db.set_setting("dub_backlog_claim", {})
+    return done
+
+
 def run(budget_s: float = 3600) -> list[str]:
     """Worker step: dub what is due until the time is used up."""
     from .pipeline import log
@@ -315,6 +402,8 @@ def run(budget_s: float = 3600) -> list[str]:
         done.append(f"{eid}:{lang}:{ed['status']}")
     if time.time() - t0 < budget_s and not paused():
         done += upload_shorts(budget_s - (time.time() - t0), lambda m: log(m))
+    if time.time() - t0 < budget_s and not paused() and not due():
+        done += backlog(budget_s - (time.time() - t0), lambda m, e=None: log(m, ep=e))
     return done
 
 
