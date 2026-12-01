@@ -211,12 +211,21 @@ def thumbnail(script: dict, settings: dict, out: Path, size=(1280, 720)) -> Path
     named.sort(key=lambda cid: title.find(CAST[cid]["name"].split()[0]))
     lead = named[0] if named else (STAR if STAR in speakers else (speakers[0] if speakers else STAR))
     second = next((c for c in named[1:] + speakers if c != lead), "mimi" if lead != "mimi" else "pip")
+    # the story's own character (the ox, the cat, the rooster): what the video is about, so it is what the click shows
+    from .characters import register_guests
+    register_guests(script)
+    cast_names = {c["name"].split()[0].lower() for c in CAST.values()}
+    guests = [g for g in script.get("characters") or [] if g.get("id") and str(g.get("name", "")).split()[0].lower() not in cast_names]
+    tl = title.lower().replace("rooster", "rooster chicken cock")
+    lines = {g["id"]: speakers.count(g["id"]) for g in guests}
+    guest = next((g["id"] for g in guests if re.search(rf"\b({re.escape(str(g.get('name', '')).lower())}|{re.escape(str(g.get('species', '')).lower())})\b", tl)),
+                 max(lines, key=lines.get) if lines and max(lines.values()) > 0 else None)
     from .icons import resolve
     objs = [sc["card"]["object"] for s in script["segments"] for sc in s["scenes"]
             if sc.get("card") and sc["card"].get("object") and resolve(sc["card"]["object"])]   # only ones we can draw
     keys = " ".join(str(k).lower() for k in script.get("key_words") or []) + " " + title.lower()
     obj = next((o for o in objs if o.lower() in keys), objs[0] if objs else None)   # prefer the one the title is about
-    if style == "object" and not (obj and obj.lower() in title.lower()):
+    if style == "object" and not (obj and obj.lower() in title.lower()) and not guest:
         style = "face"                      # a huge object only sells the click when the title is about that object
 
     # background: the episode's set, saturated, under a sunburst centred on the subject
@@ -235,20 +244,26 @@ def thumbnail(script: dict, settings: dict, out: Path, size=(1280, 720)) -> Path
         y = int((bottom - st.height) if bottom is not None else cy - st.height / 2)
         bg.alpha_composite(st, (int(cx - st.width / 2), y))
 
-    if style == "object" and obj:
+    if style == "object" and guest and not (obj and obj.lower() in title.lower()):
+        put(sprite(guest, int(H * .86), 2, "open", "happy", "wave"), W * .64, bottom=H * 1.08)       # the story's star, big
+        put(sprite(lead, int(H * .62), 2, "open", "surprised", "point"), W * .18, bottom=H * 1.05)
+    elif style == "object" and obj:
         put(icon(obj, int(H * .74)), W * .62, cy=H * .6)
         put(sprite(lead, int(H * .7), 2, "open", "surprised", "point"), W * .2, bottom=H * 1.06)
     elif style == "duo":
-        put(sprite(second, int(H * .74), 2, "open", "excited", "up"), W * .62, bottom=H * 1.07)
+        put(sprite(guest or second, int(H * .74), 2, "open", "excited", "up"), W * .62, bottom=H * 1.07)
         put(sprite(lead, int(H * .8), 2, "open", "excited", "wave"), W * .3, bottom=H * 1.08)   # head below the words
         if obj:
             put(icon(obj, int(H * .34)), W * .86, cy=H * .62)
     else:
         put(sprite(lead, int(H * .98), 2, "open", "excited", "wave"), W * .3, bottom=H * 1.1)
-        if obj:
+        if guest:
+            put(sprite(guest, int(H * .62), 2, "open", "happy", "wave"), W * .76, bottom=H * 1.04)
+        elif obj:
             put(icon(obj, int(H * .5)), W * .76, cy=H * .62)
     words = (script.get("key_words") or [script.get("title_idea", "")])
-    label = _thumb_words(script.get("title_idea") or "", words, meta.get("thumb_text", ""))
+    from ..kids.meta import plain_words
+    label = plain_words(_thumb_words(script.get("title_idea") or "", words, meta.get("thumb_text", "")))
     if settings.get("_no_words"):           # the dubbed channel: one picture that works in every language
         bg = ImageEnhance.Contrast(bg.convert("RGB")).enhance(1.1)
         bg.save(out, "JPEG", quality=92)
@@ -266,7 +281,9 @@ def thumbnail(script: dict, settings: dict, out: Path, size=(1280, 720)) -> Path
     bg.alpha_composite(sh, (int(tx - ti.width / 2 + border // 2 - pad), int(H * .15 - ti.height / 2 + border - pad)))
     bg.alpha_composite(ti, (int(tx - ti.width / 2), int(H * .15 - ti.height / 2)))                      # white fill in letter holes
     badge = rounded(int(W * .17), int(H * .08), int(H * .04), palette.button(), outline=(255, 255, 255), width=4)
-    bt = text_img(f"Ages {psychology.band(script['age_band'])['ages']}", int(H * .045), fill=(255, 255, 255), stroke=None)
+    from ..settings import app_settings          # the channel's one age band (a topic can be planned for another)
+    bt = text_img(f"Ages {psychology.band(app_settings().get('age_band') or script['age_band'])['ages']}", int(H * .045),
+                  fill=(255, 255, 255), stroke=None)
     badge.alpha_composite(bt, ((badge.width - bt.width) // 2, (badge.height - bt.height) // 2))
     bg.paste(badge, (int(W * .81), int(H * .89)), badge)
     bg = ImageEnhance.Contrast(bg.convert("RGB")).enhance(1.1)

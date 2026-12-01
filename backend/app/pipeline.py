@@ -586,7 +586,8 @@ def make_short(parent_id: str, n: int = 0) -> dict:
         # say what the Short really is: a sing-along only when it IS the song; otherwise the topic's search phrase
         # the 3 Shorts that took off of the first 14 all ended "🎵 Sing Along! #shorts" (Nov 21 Studio report)
         tail = "🎵 Sing Along! #shorts" if songs else f"| {cat['name'].split('&')[0].strip()} for Kids #shorts"
-        title = f"{idea} {tail}"[:100]
+        from .kids.meta import plain_words
+        title = plain_words(f"{idea} {tail}")[:100]
         full = int((p.get('duration') or 600) // 60)
         desc = (f"{'Sing along' if songs else 'Watch'} with Hoppy and friends! The full {full}-minute episode "
                 f"\"{m.get('title', idea)}\" is on our channel.\n\n{(m.get('description') or '').split(chr(10))[0]}\n\n"

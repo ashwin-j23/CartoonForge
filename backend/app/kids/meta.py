@@ -146,6 +146,9 @@ def build(script: dict, settings: dict, timeline: list[dict] | None = None) -> d
         meta["title"] = fallback["title"]
     if unfounded(meta.get("thumb_text", ""), script):
         meta["thumb_text"] = ""
+    for k in ("title", "thumb_text", "description"):           # old fable words that read wrong on a kids' video
+        if meta.get(k):
+            meta[k] = plain_words(meta[k])
     meta["learning_goals"] = [g for g in meta.get("learning_goals") or [] if not unfounded(g, script)]
     meta["tags"] = [t for t in meta.get("tags", []) if not unfounded(t, script)]
     goals = meta.get("learning_goals") or []
@@ -200,6 +203,17 @@ def localize(meta: dict, langs: list[str]) -> dict:
         if isinstance(v, dict) and v.get("title"):
             out[lg] = {"title": str(v["title"])[:100], "description": str(v.get("description", ""))[:4900]}
     return out
+
+
+OLD_WORDS = {"cock": "rooster", "cocks": "roosters"}
+
+
+def plain_words(text: str) -> str:
+    """Old fable words (Aesop's 'The Dog, the Cock and the Fox') swapped for the ones parents expect on a kids' video."""
+    def sub(m):
+        w = OLD_WORDS[m.group(0).lower()]
+        return w.capitalize() if m.group(0)[0].isupper() else w
+    return re.sub(r"\b(?:cocks?)\b", sub, text, flags=re.I)
 
 
 def translate_script(script: dict, lang: str, seconds: list[list[float]] | None = None) -> dict:
