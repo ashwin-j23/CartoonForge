@@ -129,9 +129,23 @@ def _word_line(text: str, size: int, colors, seed: int) -> Image.Image:
 
 
 def logo(width: int) -> Image.Image:
-    """'Hoppy' over 'Hop Hop', stacked and overlapping like a toy-box logo."""
-    top = _word_line("Hoppy", 300, [GREEN, YELLOW, CORAL, BLUE, ORANGE], 1)
-    bot = _word_line("Hop Hop", 215, [PURPLE, PINK, GREEN, BLUE, YELLOW, CORAL], 4)
+    """The name stacked like a toy-box logo: 'Croak' over 'aboo' (first word over the rest for a multi-word name)."""
+    words = NAME.split()
+    if len(words) > 1:
+        a, b = words[0], " ".join(words[1:])
+    else:                                   # one coined word reads best whole, on one line ('Croakaboo')
+        a, b = NAME, ""
+    top = _word_line(a, 300, [GREEN, YELLOW, CORAL, BLUE, ORANGE, PURPLE, PINK], 1)
+    if not b:
+        out = top
+        sh = Image.new("RGBA", out.size, (0, 0, 0, 0))
+        sh.paste(NAVY_DEEP + (110,), (0, 0), out.getchannel("A"))
+        pad = 40
+        res = Image.new("RGBA", (out.width + pad * 2, out.height + pad * 2), (0, 0, 0, 0))
+        res.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14)), (pad + 6, pad + 18))
+        res.alpha_composite(out, (pad, pad))
+        return res.resize((width, int(res.height * width / res.width)), Image.LANCZOS)
+    bot = _word_line(b, 260, [PURPLE, PINK, GREEN, BLUE, YELLOW, CORAL], 4)
     overlap = int(top.height * .26)
     w = max(top.width, bot.width)
     out = Image.new("RGBA", (w, top.height + bot.height - overlap), (0, 0, 0, 0))
