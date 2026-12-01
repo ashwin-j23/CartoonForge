@@ -61,6 +61,8 @@ def render(script: dict, settings: dict, workdir: Path, log=print, progress=None
                 return three_d.render_video(script, settings, workdir, log, progress)
             except three_d.TooSlow as e:      # a CPU-only runner: hours per episode, so keep the 2D look here
                 log(f"{e} — rendering in the classic 2D look instead (a machine with a GPU renders 3D)")
+            except Exception as e:  # noqa: BLE001  (Blender broken or crashing here: the episode still ships, in 2D)
+                log(f"3D render failed ({str(e)[:120]}) — rendering in the classic 2D look instead")
         else:
             log("3D cartoon look needs Blender (backend/tools/blender) — rendering in the classic 2D look instead")
         settings = {**settings, "_style": "classic"}

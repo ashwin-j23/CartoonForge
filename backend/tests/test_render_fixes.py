@@ -141,3 +141,16 @@ def test_qa_length_is_honest_for_demo_scripts():
 def test_onnxruntime_telemetry_disabled():
     import app.tts  # noqa: F401
     assert os.environ.get("ORT_DISABLE_TELEMETRY") == "1"
+
+
+def test_a_broken_blender_falls_back_to_the_2d_look(monkeypatch, tmp_path):
+    from app.render import episode, three_d
+    monkeypatch.setattr(three_d, "available", lambda: True)
+    monkeypatch.setattr(three_d, "render_video", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Blender could not render the sample frames")))
+    seen = []
+    monkeypatch.setattr(episode.audiomod, "build", lambda script, settings, *a, **k: seen.append(settings["_style"]) or (_ for _ in ()).throw(StopIteration()))
+    try:
+        episode.render({"segments": []}, {"_style": "toy3d"}, tmp_path, lambda m: None)
+    except StopIteration:
+        pass
+    assert seen == ["classic"]
