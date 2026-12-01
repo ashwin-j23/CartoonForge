@@ -374,6 +374,7 @@ def backlog(budget_s: float, log=print) -> list[str]:
     while len(first) > 3 and writer.SLOW_START.search(first[0]["text"]):
         first.pop(0)
     sc["segments"] = segs
+    writer.short_ending(sc)                                    # the dub ends ~15 s after its story too
     var = ep.get("variant") or {}
     rs = {**s, "_meta": ep.get("meta") or {}, "_pace": var.get("pace") or s.get("pace"), "_thumb": var.get("thumb", "face"),
           "_style": "classic", "_animation": "code", "_palette": ep.get("rendered_palette") or palette_for(ep, s),

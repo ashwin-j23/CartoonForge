@@ -120,3 +120,11 @@ def test_no_chapter_banner_in_the_opening_when_it_starts_on_a_story(monkeypatch)
     for t in (0.5, 1.5, 2.5):
         frame._render(tl, t)
     assert shown == []
+
+
+def test_goodbye_is_cut_to_four_lines_keeping_the_praise_and_the_farewell():
+    from app.kids import writer
+    s = {"segments": [{"kind": "goodbye", "scenes": [{"text": f"l{i}"} for i in range(9)]}]}
+    writer.short_ending(s)
+    assert [x["text"] for x in s["segments"][0]["scenes"]] == ["l0", "l6", "l7", "l8"]
+    assert writer.short_ending(s)["segments"][0]["scenes"][0]["text"] == "l0"

@@ -89,7 +89,7 @@ def outline(category: dict, topic: str, band_id: str, minutes: float, lang: str 
             "\"song_idea\": str (only for song)}]}\n"
             "The segment right after hello is at most 1.2 minutes and its first beat is the story's PROBLEM already "
             "happening; slow scene-setting comes later.\n"
-            f"Minutes must add up to about {minutes:.0f}. hello ≈ 0.2, goodbye ≈ 0.6, recap ≈ 1, songs ≈ 1.2-1.6, "
+            f"Minutes must add up to about {minutes:.0f}. hello ≈ 0.2, goodbye ≈ 0.25, recap ≈ 0.5, songs ≈ 1.2-1.6, "
             f"others share the rest (each 1.5-{b['segment'] + 0.6:.1f}).")
     data, _ = complete_json(system, user + "\nReturn compact (minified) JSON.", temperature=0.8, max_tokens=6000,
                             salvage=False)
@@ -125,9 +125,9 @@ def write_segment(seg: dict, plan: dict, category: dict, band_id: str, prev_tail
                  "do ONE thing about it, naming what the title promises, max 10 words ('Can you push with me? Say: push, "
                  "push!'). Line 3: hoppy, one line with the promise of the episode, max 10 words ('Let's get that wagon "
                  "out!'). (The song's chorus is added after line 2 automatically.) Then the story starts.",
-        "goodbye": "Recap one thing we learned, praise the child's effort (listening, counting, singing), a calm "
-                   "goodbye from every friend, a tiny 'next time we will…' preview that makes them want to come back, "
-                   "'See you next time, little sprouts!'. Calm, slower.",
+        "goodbye": "AT MOST 4 short lines (about 15 seconds; the next episode plays right after): praise the child's "
+                   "effort in one line, one friend's warm goodbye, a tiny 'next time we will…' preview that makes them "
+                   "want to come back, 'See you next time, little sprouts!'. Calm, slower. No roll call of every friend.",
         "song": "Write the SONG: 10-16 lines, kind=\"sing\", speaker mimi (others may join). Lines of 4-8 words, "
                 "strong simple rhythm and rhyme (AABB), a 2-line CHORUS that repeats at least 3 times, uses the key "
                 "words. Before the song one line invites the child to sing along; after it one line praises them.",
@@ -238,6 +238,17 @@ def cold_open(script: dict) -> dict:
         first = segs[1]["scenes"]
         while len(first) > 3 and SLOW_START.search(first[0]["text"]):
             first.pop(0)
+    return script
+
+
+GOODBYE_MAX = 4      # lines: the episode ends ~15 s after the story so YouTube plays the next Hoppy episode sooner
+
+
+def short_ending(script: dict) -> dict:
+    """Keep the goodbye to GOODBYE_MAX lines (the first, the praise, and the last ones, the farewell). Safe to run twice."""
+    for seg in script.get("segments") or []:
+        if seg["kind"] == "goodbye" and len(seg["scenes"]) > GOODBYE_MAX:
+            seg["scenes"] = seg["scenes"][:1] + seg["scenes"][-(GOODBYE_MAX - 1):]
     return script
 
 
