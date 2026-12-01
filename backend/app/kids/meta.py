@@ -243,3 +243,22 @@ def translate_script(script: dict, lang: str, seconds: list[list[float]] | None 
                     if c.get(k) and k in card:
                         card[k] = str(c[k])
     return out
+
+
+def shorten_lines(lines: list[str], seconds: list[float], lang: str) -> list[str]:
+    """Dub lines that ran longer than their time on screen, said again shorter (same meaning, same language).
+    One call for all of them; a line the model drops or leaves longer keeps its old text."""
+    if not lines:
+        return []
+    data, _ = complete_json(
+        "You shorten dubbed lines of a children's cartoon so each can be said calmly in its time. Keep the meaning, "
+        "the characters' names and the language; drop filler words. JSON only.",
+        f"Language: {languages.name(lang)}.\nLINES (each too long for its SECONDS): "
+        f"{[{'i': i, 'text': t, 'seconds': round(sec, 1)} for i, (t, sec) in enumerate(zip(lines, seconds))]}\n"
+        "About 2.5 words per second at most. Return {\"lines\": [same count, same order]}",
+        temperature=0.3, max_tokens=3000)
+    new = (data.get("lines") if isinstance(data, dict) else data) or []
+    if len(new) != len(lines):
+        return lines
+    return [str(n) if n and len(str(n)) < len(t) else t for n, t in zip(new, lines)]
+

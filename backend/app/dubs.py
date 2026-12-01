@@ -107,6 +107,18 @@ def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[P
     if "espeak" in snd["engines"]:
         raise RuntimeError(f"No natural {languages.name(lang)} voice was available")
     n = sum(len(g["scenes"]) for g in script["segments"])
+    if len(snd["tight"]) > TIGHT_MAX * n:              # too many lines don't fit: say just those shorter, then voice again
+        tight = set(snd["tight"])
+        at = [(si, ci) for si, g in enumerate(script["segments"]) for ci, sc in enumerate(g["scenes"]) if sc["text"][:60] in tight]
+        short = metamod.shorten_lines([script["segments"][si]["scenes"][ci]["text"] for si, ci in at],
+                                      [secs[si][ci] for si, ci in at], lang)
+        for (si, ci), t in zip(at, short):
+            script["segments"][si]["scenes"][ci]["text"] = t
+        gate = safety.check_episode({"script": script, "meta": {}})
+        if not gate["ok"]:
+            raise ValueError("Safety gate blocked the shortened lines")
+        log(f"{languages.name(lang)} dub: {len(at)} lines were too long for the picture; said shorter, voicing again")
+        snd = audio.build(script, {**rs, "_dub": times}, wav, config.RENDER_FPS, log)
     if len(snd["tight"]) > TIGHT_MAX * n:
         raise RuntimeError(f"{len(snd['tight'])} of {n} dubbed lines are too long for the picture")
     out = work / f"{lang}.mp4"

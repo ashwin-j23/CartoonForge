@@ -351,3 +351,25 @@ def test_backlog_skips_the_episode_another_worker_is_dubbing(monkeypatch):
     monkeypatch.setattr(dubs, "ai_room", lambda: 300)
     monkeypatch.setattr(dubs, "backlog_queue", lambda: [_bl_ep("top", 3000)])
     assert dubs.backlog(4000, lambda *a: None) == []
+
+
+def test_lines_too_long_for_the_picture_are_said_shorter_before_the_dub_gives_up(monkeypatch, tmp_path):
+    from app.kids import meta as metamod
+    from app.render import audio
+    import app.pipeline as pl
+    monkeypatch.setattr(pl, "palette_for", lambda ep, s: "x")
+    monkeypatch.setattr(dubs, "app_settings", lambda: {})
+    ep = {"script": _script(), "timeline": [{"start": 0, "lines": [[0, 1, 1.5, []]] * len(g["scenes"])} for g in _script()["segments"]]}
+    monkeypatch.setattr(metamod, "translate_script", lambda sc, lg, secs: {**sc, "language": lg})
+    asked = []
+    monkeypatch.setattr(metamod, "shorten_lines", lambda lines, secs, lg: asked.append(lines) or [t[:3] for t in lines])
+    builds = []
+
+    def build(script, rs, wav, fps, log):
+        builds.append(1)
+        long = [sc["text"][:60] for g in script["segments"] for sc in g["scenes"] if len(sc["text"]) > 3]
+        return {"engines": {"kokoro"}, "tight": long}
+    monkeypatch.setattr(audio, "build", build)
+    monkeypatch.setattr(dubs.subprocess, "run", lambda *a, **k: None)
+    out, script = dubs.render(ep, "id", tmp_path / "p.mp4", tmp_path, lambda m: None)
+    assert len(builds) == 2 and asked and all(len(sc["text"]) <= 3 for g in script["segments"] for sc in g["scenes"])
