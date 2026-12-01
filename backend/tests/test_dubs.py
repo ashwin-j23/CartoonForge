@@ -374,3 +374,22 @@ def test_lines_too_long_for_the_picture_are_said_shorter_before_the_dub_gives_up
     monkeypatch.setattr(dubs.subprocess, "run", lambda *a, **k: None)
     out, script = dubs.render(ep, "id", tmp_path / "p.mp4", tmp_path, lambda m: None)
     assert len(builds) == 2 and asked and all(len(sc["text"]) <= 3 for g in script["segments"] for sc in g["scenes"])
+
+
+def test_youtube_api_quota_pauses_dubbing_until_it_resets_without_using_a_try(monkeypatch, tmp_path):
+    from app import config
+    store = {"e": {"id": "e", "editions": {"hi": {"status": "planned", "tries": 0}}}, "s": {}}
+
+    class DB:
+        def get(self, t, i): return store[i]
+        def update(self, t, i, p): store[i] = {**store[i], **p}
+        def get_setting(self, k, d=None): return store["s"].get(k, d)
+        def set_setting(self, k, v): store["s"][k] = v
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path)
+    monkeypatch.setattr(dubs, "get_db", lambda: DB())
+    monkeypatch.setattr(dubs, "token", lambda: "tok")
+    monkeypatch.setattr(dubs, "_height", lambda p: 1080)
+    monkeypatch.setattr(dubs, "render", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("403 you have exceeded your quota")))
+    ed = dubs.make("e", "hi", tmp_path / "p.mp4", log=lambda m: None)
+    assert ed["tries"] == 0 and ed["status"] == "planned"
+    assert store["s"]["dub_paused_until"] == dubs.quota_reset()

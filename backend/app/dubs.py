@@ -243,8 +243,8 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict
             log(f"{languages.name(lang)} dub Short not cut: {str(e)[:200]}")
         return ed
     except Exception as e:  # noqa: BLE001
-        if "exceeded the number of videos" in str(e):      # the channel's daily upload cap, not this dub's fault
-            until = time.time() + LIMIT_PAUSE_H * 3600
+        if "exceeded the number of videos" in str(e) or "quota" in str(e).lower():   # YouTube's caps, not this dub's fault
+            until = quota_reset() if "quota" in str(e).lower() else time.time() + LIMIT_PAUSE_H * 3600
             get_db().set_setting("dub_paused_until", until)
             log(f"{languages.name(lang)} dub waits: YouTube's daily upload limit for the dubbed channel was reached; "
                 f"dubbing resumes in {LIMIT_PAUSE_H} h")
@@ -265,6 +265,12 @@ def _height(p: Path) -> int:
     r = subprocess.run([config.FFMPEG, "-hide_banner", "-i", str(p)], capture_output=True, text=True)
     m = re.search(r"Video:.*?, \d{2,5}x(\d{2,5})", r.stderr)
     return int(m.group(1)) if m else 0
+
+
+def quota_reset() -> float:
+    """When YouTube's daily API quota comes back: midnight Pacific time (+5 min)."""
+    now = datetime.now(ZoneInfo("America/Los_Angeles"))
+    return (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0).timestamp()
 
 
 def paused() -> bool:
@@ -596,8 +602,8 @@ def upload_shorts(budget_s: float = 600, log=print) -> list[str]:
             log(f"{languages.name(lg)} Short uploaded to the dubbed channel, public at {when}: {res['url']}")
             done.append(f"{e['id']}:{lg}:short")
         except Exception as ex:  # noqa: BLE001
-            if "exceeded the number of videos" in str(ex):
-                db.set_setting("dub_paused_until", time.time() + LIMIT_PAUSE_H * 3600)
+            if "exceeded the number of videos" in str(ex) or "quota" in str(ex).lower():
+                db.set_setting("dub_paused_until", quota_reset() if "quota" in str(ex).lower() else time.time() + LIMIT_PAUSE_H * 3600)
                 log("Dub Shorts wait: YouTube's daily upload limit for the dubbed channel was reached")
                 return done
             _save(e["id"], lg, {"short": {**sh, "error": str(ex)[:200]}})

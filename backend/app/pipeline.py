@@ -462,9 +462,11 @@ def publish(eid: str, force: bool = False) -> dict:
                     break
         return ep
     except Exception as e:  # noqa: BLE001
-        log(f"Publish failed: {e}", "error", eid)
+        quota = "quota" in str(e).lower()        # YouTube's daily API quota: resets at midnight Pacific, keep the slot
+        log(f"Publish {'waits for the YouTube API quota' if quota else 'failed'}: {str(e)[:200]}", "warn" if quota else "error", eid)
+        retry = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(timespec="seconds")
         return db.update("episodes", eid, {"status": "approved", "error": f"Publish failed: {str(e)[:300]}",
-                                            "publish_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(timespec="seconds")})
+                                            "publish_at": max(ep.get("publish_at") or retry, retry)})
     finally:
         if local and str(local).startswith(str(config.WORK_DIR)):
             Path(local).unlink(missing_ok=True)
