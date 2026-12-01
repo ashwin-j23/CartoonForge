@@ -882,8 +882,10 @@ def _keep_full():
     if not s.get("auto_generate", True):
         return
     db = get_db()
+    soon = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(timespec="seconds")
     pending = [e for e in db.query("episodes", in_={"status": ["planned", "writing", "scripted", "rendering", "review", "approved"]})
-               if e.get("kind", "episode") == "episode" and e.get("language", "en") == s.get("language", "en")]
+               if e.get("kind", "episode") == "episode" and e.get("language", "en") == s.get("language", "en")
+               and not (e["status"] == "approved" and (e.get("publish_at") or "") > soon)]   # booked days ahead: not the buffer
     want = int(s.get("episodes_per_day", 3)) * 2 + 1          # two days of episodes in the pipe
     if not has_ai():
         want = 1                      # without an AI writer every plan is the same demo: keep just one, don't churn
