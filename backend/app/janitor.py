@@ -31,7 +31,7 @@ LIMIT_MB = int(config.env("STORAGE_LIMIT_MB", "1000"))      # Supabase free plan
 SOFT = 0.5                                                  # aim for half the limit: new episodes need room to render
 HIGH = 0.85                                                 # at or above this: clean right away
 DEEP_EVERY_DAYS = 3                                         # deep clean this often whatever the level
-EPISODE_MB = 260                                            # a full episode render waiting to be published
+EPISODE_MB = 130                                            # a full episode render waiting to be published (measured 97-111 MB, Dec 2026)
 WAITING = ("planned", "writing", "scripted", "rendering", "review", "approved", "publishing")
 
 
@@ -159,8 +159,8 @@ def cleanup(dry: bool = False, deep: bool = False) -> dict:
                 patches[e["id"]] = {"archived": True}
         elif e["status"] in ("rejected", "failed"):
             idle = now - (_parse(e.get("updated_at")) or now)
-            if idle > timedelta(days=DEAD_DAYS):
-                tk = key_of(e.get("thumb_url"))
+            if idle > timedelta(days=DEAD_DAYS) or (e.get("kind") == "compilation" and idle > timedelta(days=1)):
+                tk = key_of(e.get("thumb_url"))   # a dropped compilation is only a re-cut of published episodes: free it soon
                 drop([f for f in files if f["path"] == tk] + mine, f"{e['status']} for {DEAD_DAYS}+ days")
                 patches[e["id"]] = {"video_url": None, "thumb_url": None}
 

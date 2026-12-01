@@ -286,7 +286,7 @@ def test_backlog_order_finishes_started_episodes_then_most_watched(monkeypatch):
     rows = [_bl_ep("low", 10), _bl_ep("top", 3000), _bl_ep("part", 0, {"es": {"status": "published"}}),
             _bl_ep("fresh", 9999, archived=False), _bl_ep("done", 5000, {lg: {"status": "published"} for lg in s["editions"]})]
     assert [e["id"] for e in dubs.backlog_queue(rows, s)] == ["part", "top", "low"]
-    assert dubs._order(["es", "hi", "pt", "id"]) == ["hi", "id", "es", "pt"]
+    assert dubs._order(["es", "hi", "pt", "id"]) == ["pt", "id", "hi", "es"]
 
 
 def test_backlog_draws_one_picture_and_dubs_every_language_without_shorts(monkeypatch, tmp_path):
@@ -313,8 +313,8 @@ def test_backlog_draws_one_picture_and_dubs_every_language_without_shorts(monkey
     out = dubs.backlog(4000, lambda *a: None)
     assert len(drawn) == 1 and all(g["kind"] != "hello" for g in drawn[0]["segments"])      # greeting left out
     assert rates == ["-20%"]                                     # slower English timing leaves room for every language
-    assert [c[0] for c in calls] == ["hi", "id", "es", "pt"] and not any(c[1] for c in calls)
-    assert out == [f"top:{lg}:published" for lg in ("hi", "id", "es", "pt")]
+    assert [c[0] for c in calls] == ["pt", "id", "hi", "es"] and not any(c[1] for c in calls)
+    assert out == [f"top:{lg}:published" for lg in ("pt", "id", "hi", "es")]
     monkeypatch.setattr(dubs, "ai_room", lambda: 50)                                         # English keeps its AI share
     assert dubs.backlog(4000, lambda *a: None) == []
     monkeypatch.setattr(dubs, "ai_room", lambda: 300)

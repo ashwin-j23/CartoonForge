@@ -25,7 +25,7 @@ LEAD_DAYS = 3          # an approved episode is dubbed this many days before it 
 MAX_TRIES = 3
 LIMIT_PAUSE_H = 24     # YouTube's daily upload cap for the channel was hit: no dubbing until it resets
 TIGHT_MAX = .12        # more lines than this that don't fit their time: the dub is not good enough to publish
-BACKLOG_LANGS = ("hi", "id", "es", "pt")   # older episodes: India and Indonesia watch most (Studio, 29 Nov)
+BACKLOG_LANGS = ("pt", "id", "hi", "es")   # by views 2-28 Nov: Brazil 3.1K, Indonesia 1.7K, India 0.9K, Mexico 0.4K
 BACKLOG_MIN_S = 2400   # a backlog episode needs a fresh 1080p picture (~20 min) + its dubs: start one only with this much time
 
 

@@ -79,11 +79,11 @@ def test_planner_only_plans_what_storage_can_hold(monkeypatch):
     save_app_settings({"auto_generate": True, "episodes_per_day": 3, "book_series": False})
     monkeypatch.setattr(pipeline, "has_ai", lambda: True)
     monkeypatch.setattr(janitor, "cleanup", lambda dry=False: {})
-    monkeypatch.setattr(janitor, "usage", lambda files=None: {"used_mb": 500, "limit_mb": 1000, "pct": 50.0})
+    monkeypatch.setattr(janitor, "usage", lambda files=None: {"used_mb": 700, "limit_mb": 1000, "pct": 70.0})
     made = []
     monkeypatch.setattr(pipeline, "create", lambda **k: made.append(1))
     pipeline._keep_full()
-    assert len(made) == 1                      # (900 - 500) // 260 = 1 fits, not 3
+    assert len(made) == 1                      # (900 - 700) // 130 = 1 fits, not 3
 
 
 def test_maintain_deep_cleans_every_3_days_and_cleans_at_85_percent(monkeypatch):
@@ -100,3 +100,10 @@ def test_maintain_deep_cleans_every_3_days_and_cleans_at_85_percent(monkeypatch)
     assert janitor.maintain(now + timedelta(days=1))["ran"].startswith("clean") and calls[-1] is False
     level["pct"] = 40.0
     assert janitor.maintain(now + timedelta(days=3, minutes=1))["ran"].startswith("deep")  # 3 days later
+
+
+def test_a_scheduled_compilation_takes_its_slot(monkeypatch):
+    db = get_db()
+    slot = pipeline.free_slots(1)[0]
+    db.insert("episodes", {"kind": "compilation", "status": "published", "topic": "C", "published_at": slot})
+    assert slot not in pipeline.free_slots(3)

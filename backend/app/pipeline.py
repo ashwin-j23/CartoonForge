@@ -318,7 +318,7 @@ def free_slots(n: int = 6) -> list[str]:
     taken = {(e.get("publish_at") or "")[:16] for e in db.query("episodes", in_={"status": ["approved", "publishing"]}, light=True)}
     soon = datetime.now(timezone.utc).isoformat(timespec="seconds")
     taken |= {(e.get("published_at") or "")[:16] for e in db.query("episodes", eq={"status": "published"}, limit=200, light=True)
-              if e.get("kind", "episode") == "episode" and (e.get("published_at") or "") > soon}   # uploaded, goes live later
+              if e.get("kind", "episode") in ("episode", "compilation") and (e.get("published_at") or "") > soon}   # uploaded, goes live later
     out, now = [], datetime.now(tz)
     for i in range(0, 120):
         base = now + timedelta(days=i)
