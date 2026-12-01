@@ -624,13 +624,13 @@ CATALOGUE_KINDS = ("song", "movement", "game", "story", "explore", "learn")   # 
 def catalogue_short(at: datetime, log_=None) -> dict | None:
     """A Short from an episode that is already live (its stored copy is only a 540p preview): the one segment is drawn
     again in 1080p from the script (its song first: the sing-along Shorts were the hits), cut vertical and booked at
-    `at`. Most-watched episodes first; each episode gives one catalogue Short every 3 weeks, a different segment
-    each time."""
+    `at`. Most-watched episodes first; an episode gives at most one Short a week, a different segment each time
+    (its earlier Shorts are counted, so no clip repeats)."""
     import copy
     from .render import episode as epr
     db = get_db()
     s = app_settings()
-    since = (datetime.now(timezone.utc) - timedelta(days=21)).isoformat(timespec="seconds")
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")   # a week between its Shorts
     recent = {e.get("parent_id") for e in db.query("episodes", eq={"kind": "short"}, gte={"created_at": since}, limit=500)}
     pool = [e for e in db.query("episodes", eq={"status": "published"}, limit=500)
             if e.get("kind", "episode") == "episode" and e.get("script") and e["id"] not in recent
