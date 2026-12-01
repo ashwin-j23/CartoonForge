@@ -112,6 +112,18 @@ def _parts(files: list[dict], key: str) -> list[dict]:
     return [f for f in files if f["path"].startswith(key + ".part")]
 
 
+def _keep(e: dict) -> bool:
+    """A file still needed: a picture waiting for its dubs, or a live Short not yet posted to Instagram (7 days)."""
+    from . import dubs
+    if dubs.keep_picture(e):
+        return True
+    from .settings import secret
+    if e.get("kind") == "short" and secret("IG_ACCESS_TOKEN") and not (e.get("meta") or {}).get("instagram"):
+        at = _parse(e.get("published_at"))
+        return bool(at and datetime.now(timezone.utc) - at < timedelta(days=7))
+    return False
+
+
 def cleanup(dry: bool = False, deep: bool = False) -> dict:
     from . import dubs
     db = get_db()
@@ -150,11 +162,11 @@ def cleanup(dry: bool = False, deep: bool = False) -> dict:
         if e["status"] == "published":
             age = now - (_parse(e.get("published_at")) or now)
             # 4. long-published: drop even the preview (it lives on YouTube)
-            if age > timedelta(days=PREVIEW_DAYS):
+            if age > timedelta(days=PREVIEW_DAYS) and not _keep(e):
                 drop(mine, "published long ago")
                 patches[e["id"]] = {"video_url": None, "archived": True}
             # 2. published a few days: keep only the small preview
-            elif age > timedelta(days=KEEP_FULL_DAYS) and _parts(files, vk) and not dubs.keep_picture(e):
+            elif age > timedelta(days=KEEP_FULL_DAYS) and _parts(files, vk) and not _keep(e):
                 drop(_parts(files, vk), "published: full copy is on YouTube")
                 patches[e["id"]] = {"archived": True}
         elif e["status"] in ("rejected", "failed"):
@@ -173,7 +185,7 @@ def cleanup(dry: bool = False, deep: bool = False) -> dict:
             if not deep and left() <= LIMIT_MB * SOFT:
                 break
             parts = [f for f in _parts(files, key_of(e["video_url"])) if f["path"] not in gone]
-            if parts and not dubs.keep_picture(e):                          # uploaded (public or set to go live): YouTube has the full copy
+            if parts and not _keep(e):                          # uploaded (public or set to go live): YouTube has the full copy
                 drop(parts, "over the storage limit: full copy is on YouTube")
                 patches[e["id"]] = {**patches.get(e["id"], {}), "archived": True}
 
@@ -185,7 +197,7 @@ def cleanup(dry: bool = False, deep: bool = False) -> dict:
         for e in old:
             if not deep and left() <= LIMIT_MB * SOFT:
                 break
-            if dubs.keep_picture(e):
+            if _keep(e):
                 continue
             vk = key_of(e["video_url"])
             drop([f for f in files if f["path"] == vk or f["path"].startswith(vk + ".part")], "over the storage limit: video is on YouTube")

@@ -168,4 +168,5 @@ SECRET_KEYS = [
     "YT_DUB_REFRESH_TOKEN",                # the second channel: dubbed editions in other languages (Channel page)
     "FAL_KEY", "RUNWAY_API_KEY",           # AI animation: Kling via fal.ai, Runway Gen-4 (Gemini Omni uses GEMINI_API_KEY)
     "YOUTUBE_API_KEY",                     # plain API key: trend scan (hot kids videos), separate from the upload OAuth
+    "IG_ACCESS_TOKEN",                     # Instagram Reels (Instagram Login token from the Meta app; renewed weekly)
 ]

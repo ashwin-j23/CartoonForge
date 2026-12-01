@@ -671,6 +671,56 @@ def catalogue_short(at: datetime, log_=None) -> dict | None:
     return None
 
 
+def _reel_caption(e: dict) -> str:
+    """The Reel's caption, written for the grown-up scrolling: what it is, who it's for, where the full episode is."""
+    import re as _re
+    m = e.get("meta") or {}
+    title = _re.sub(r"\s*#\S+", "", m.get("title") or e.get("topic") or "").strip(" |")
+    desc = (m.get("description") or "").split("\n")
+    first = next((ln for ln in desc[2:] if ln.strip() and not ln.startswith("#")), "") if len(desc) > 2 else ""
+    tags = " ".join(sorted({t for t in _re.findall(r"#\w+", m.get("description") or "") if t.lower() != "#shorts"}))
+    name = app_settings().get("channel_name", "Croakaboo")
+    return (f"{title} 🐸🎵\n\n{first}\n\n▶ Full episode on YouTube: {name} (link in bio)\n"
+            f"Made for little ones ages 3-5 — watch together!\n\n{tags} #{name} #KidsSongs #KidsCartoon #Preschool #Reels").strip()
+
+
+def instagram_reels(max_n: int = 2) -> list[str]:
+    """Every main-channel Short that is live on YouTube also goes out as an Instagram Reel (at most
+    `instagram_per_day` a day, newest first). The video is fetched by Instagram from its public storage link."""
+    from .publish import instagram
+    if not instagram.token():
+        return []
+    db = get_db()
+    s = app_settings()
+    if time.time() - float(db.get_setting("ig_refreshed_at") or 0) > 6 * 86400:   # 60-day token: renew weekly
+        try:
+            instagram.refresh()
+            db.set_setting("ig_refreshed_at", time.time())
+        except Exception as e:  # noqa: BLE001
+            log(f"Instagram token not renewed: {str(e)[:150]}", "warn")
+    now = datetime.now(timezone.utc)
+    shorts = [e for e in db.query("episodes", eq={"kind": "short"}, limit=300)
+              if e.get("status") == "published" and e.get("video_url")]
+    today = now.date().isoformat()
+    done_today = sum(1 for e in shorts if str(((e.get("meta") or {}).get("instagram") or {}).get("posted_at", "")).startswith(today))
+    room = max(0, int(s.get("instagram_per_day", 3)) - done_today)
+    due = [e for e in shorts if not (e.get("meta") or {}).get("instagram")
+           and (_parse(e.get("published_at")) or now) <= now]
+    due.sort(key=lambda e: e.get("published_at") or "", reverse=True)
+    out = []
+    for e in due[:min(max_n, room)]:
+        try:
+            res = instagram.post_reel(e["video_url"], _reel_caption(e))
+            meta = {**(e.get("meta") or {}), "instagram": {**res, "posted_at": now.isoformat(timespec="seconds")}}
+            db.update("episodes", e["id"], {"meta": meta})
+            log(f"Posted as an Instagram Reel: {res.get('permalink') or res['id']}", ep=e["id"])
+            out.append(e["id"])
+        except Exception as ex:  # noqa: BLE001
+            log(f"Instagram Reel not posted: {str(ex)[:200]}", "warn", e["id"])
+            break
+    return out
+
+
 def daily_minimum(days: int = 3, budget_s: float = 1800) -> list[str]:
     """The main channel posts at least `daily_min_videos` (3) a day: for today and the next days, count the episodes,
     compilations and Shorts that go live; any day short of it gets catalogue Shorts (at most 3 a day in all)."""
@@ -950,6 +1000,10 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
         from . import automation
         out["retried"] = automation.auto_retry()
         out["published"] = publish_due()
+        try:                                       # the live Shorts also go out as Instagram Reels
+            out["instagram"] = instagram_reels()
+        except Exception as e:  # noqa: BLE001
+            out["instagram"] = f"skipped: {str(e)[:120]}"
         _keep_full()
         if render_work:
             db = get_db()

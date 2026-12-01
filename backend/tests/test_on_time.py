@@ -90,3 +90,25 @@ def test_a_day_short_of_three_videos_gets_catalogue_shorts(monkeypatch):
     out = pipeline.daily_minimum(days=1)
     assert len(out) == 3 and len(made) == 3                     # an empty day gets three
     assert pipeline.daily_minimum(days=1) == []                 # and is then full
+
+
+def test_live_shorts_go_out_as_instagram_reels_once(monkeypatch):
+    from app.publish import instagram
+    from datetime import datetime, timedelta, timezone
+    db = get_db()
+    for e in db.query("episodes", eq={"kind": "short"}, limit=500):
+        db.delete("episodes", e["id"])
+    past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+    future = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat(timespec="seconds")
+    live = db.insert("episodes", {"kind": "short", "status": "published", "topic": "L", "video_url": "https://x/l.mp4",
+                                  "published_at": past, "meta": {"title": "Mimi's Colors 🎵 Sing Along! #shorts",
+                                  "description": "Sing along!\n\nLearn colours with Mimi.\n\n#LearnColors #Shorts"}})
+    db.insert("episodes", {"kind": "short", "status": "published", "topic": "F", "video_url": "https://x/f.mp4",
+                           "published_at": future, "meta": {"title": "F"}})
+    monkeypatch.setattr(instagram, "token", lambda: "tok")
+    monkeypatch.setattr(instagram, "refresh", lambda: True)
+    posted = []
+    monkeypatch.setattr(instagram, "post_reel", lambda url, cap: posted.append((url, cap)) or {"id": "1", "permalink": "p"})
+    assert pipeline.instagram_reels() == [live["id"]]                    # only the one already live on YouTube
+    assert "#shorts" not in posted[0][1].lower().split("\n")[0] and "link in bio" in posted[0][1]
+    assert pipeline.instagram_reels() == []                              # never twice
