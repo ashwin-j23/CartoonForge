@@ -49,3 +49,16 @@ def test_dubbed_channel_is_saved_apart_and_never_the_english_one(monkeypatch):
     saved.clear()
     ids["new"] = "UC1"                                          # the owner picked Hoppy Hop Hop by mistake
     assert "yt=error" in go() and saved == {}
+
+
+def test_instagram_connect_needs_the_app_and_marks_its_state(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.publish import instagram
+    c = TestClient(main.app)
+    url = instagram.auth_url("https://x/api/instagram/callback", main._oauth_state("ig"))
+    assert "instagram.com/oauth/authorize" in url and "instagram_business_content_publish" in url
+    st = main._oauth_state("ig")
+    assert main._state_ok(st) and st.split(".")[1].endswith("~ig")
+    r = c.get("/api/instagram/callback?code=x&state=bad", follow_redirects=False)
+    assert r.status_code in (302, 307) and "ig=error" in r.headers["location"]

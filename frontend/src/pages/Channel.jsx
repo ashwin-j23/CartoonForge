@@ -11,11 +11,19 @@ export default function Channel() {
   const st = useApi('/settings')
   const langs = useStatic('/languages')
   const dub = useApi('/dubs')
+  const ig = useApi('/instagram')
   const [busy, run] = useAction()
   const [loc, setLoc] = useState([])
   const [eds, setEds] = useState([])
 
   useEffect(() => {
+    const igp = params.get('ig')
+    if (igp) {
+      if (igp === 'ok') toast('Instagram connected! Live Shorts will go out as Reels.', 'ok')
+      else toast(`Instagram connection failed: ${params.get('error') || igp}`, 'bad')
+      setParams({}, { replace: true })
+      return
+    }
     const yt = params.get('yt')
     if (!yt) return
     if (yt === 'dub') toast('Dubbed channel connected!', 'ok')
@@ -152,6 +160,32 @@ export default function Channel() {
             ))}
           </>
         )}
+      </section>
+
+      <section className="card">
+        <div className="card-head"><h2><Icon name="camera" size={18} />Instagram Reels</h2>
+          {ig.data?.connected && <Badge tone="green" dot>@{ig.data.username || 'connected'}</Badge>}</div>
+        <div className="block">
+          {!ig.data ? <Skeleton h={40} /> : ig.data.connected ? (
+            <>
+              <p className="muted small">Every Short that goes live on YouTube is also posted here as a Reel (up to 3 a day). The sign-in renews itself every week.</p>
+              <div className="row end">
+                <button className="btn" disabled={busy === 'igoff'} onClick={async () => { const r = await run('igoff', () => post('/instagram/disconnect'), 'Instagram disconnected'); if (r) ig.setData({ ...ig.data, connected: false, username: null }) }}>Disconnect</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="muted small">Post every live Short as an Instagram Reel too. Uses your Meta app (it can be the same app as another project: each Instagram account gets its own sign-in).
+                {!ig.data.app && <> First add <b>IG_APP_ID</b> and <b>IG_APP_SECRET</b> in Settings → Keys.</>}</p>
+              <p className="muted small">In the Meta app, add this to <b>Instagram → API setup with Instagram login → Business login settings → OAuth redirect URIs</b>: <code>{ig.data.redirect_uri}</code></p>
+              <div className="row end">
+                <button className="btn primary" disabled={!ig.data.app || busy === 'ig'} onClick={() => run('ig', async () => {
+                  const r = await get('/instagram/connect'); if (!r?.url) throw new Error('No Instagram sign-in URL'); window.location.href = r.url
+                })}>{busy === 'ig' ? <Spinner /> : <Icon name="camera" size={15} />}Connect Instagram</button>
+              </div>
+            </>
+          )}
+        </div>
       </section>
 
       <section className="card mfk">

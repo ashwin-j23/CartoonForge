@@ -1282,6 +1282,56 @@ def yt_callback(request: Request, code: str = "", state: str = "", error: str = 
     return RedirectResponse("/#/channel?yt=ok")
 
 
+# ---------------------------------------------------------------- Instagram (Reels)
+def _ig_redirect(request: Request) -> str:
+    base = config.PUBLIC_BASE_URL or str(request.base_url).rstrip("/")
+    return f"{base}/api/instagram/callback"
+
+
+@app.get("/api/instagram", dependencies=[Depends(auth)])
+def ig_status(request: Request):
+    from .settings import secret
+    c = get_db().get_setting("ig_account") or {}
+    return {"app": bool(secret("IG_APP_ID") and secret("IG_APP_SECRET")), "connected": bool(secret("IG_ACCESS_TOKEN")),
+            "username": c.get("username"), "account_type": c.get("account_type"), "redirect_uri": _ig_redirect(request)}
+
+
+@app.get("/api/instagram/connect", dependencies=[Depends(auth)])
+def ig_connect(request: Request):
+    from .publish import instagram
+    from .settings import secret
+    if not (secret("IG_APP_ID") and secret("IG_APP_SECRET")):
+        raise HTTPException(400, "Add IG_APP_ID and IG_APP_SECRET (your Meta app's Instagram App ID and secret) in Settings → Keys first")
+    return {"url": instagram.auth_url(_ig_redirect(request), _oauth_state("ig"))}
+
+
+@app.post("/api/instagram/disconnect", dependencies=[Depends(auth)])
+def ig_disconnect():
+    from .settings import save_secrets
+    save_secrets({"IG_ACCESS_TOKEN": ""})
+    get_db().set_setting("ig_account", None)
+    return {"ok": True}
+
+
+@app.get("/api/instagram/callback")
+def ig_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    from urllib.parse import quote
+    from .publish import instagram
+    from .settings import save_secrets
+    if error or not code or not _state_ok(state) or not state.split(".")[1].endswith("~ig"):
+        return RedirectResponse(f"/#/channel?ig=error&error={quote((error_description or error or 'expired - press Connect again')[:120])}")
+    try:
+        res = instagram.exchange_code(code.split("#")[0], _ig_redirect(request))
+        if (res.get("account_type") or "").upper() not in ("BUSINESS", "MEDIA_CREATOR", "CREATOR"):
+            raise RuntimeError("That Instagram account is personal: switch it to a professional (Business) account first")
+        save_secrets({"IG_ACCESS_TOKEN": res["token"]})
+        get_db().set_setting("ig_account", {k: res.get(k) for k in ("user_id", "username", "account_type")})
+        get_db().set_setting("ig_refreshed_at", time.time())
+    except Exception as e:  # noqa: BLE001
+        return RedirectResponse(f"/#/channel?ig=error&error={quote(str(e)[:120])}")
+    return RedirectResponse("/#/channel?ig=ok")
+
+
 # ---------------------------------------------------------------- static: media + dashboard
 app.mount("/media", StaticFiles(directory=str(config.MEDIA_DIR), check_dir=False), name="media")
 

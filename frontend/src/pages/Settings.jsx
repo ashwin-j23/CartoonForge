@@ -14,7 +14,7 @@ const KEY_GROUPS = [
   ['AI video', 'sparkles', 'Google Veo uses GEMINI_API_KEY (above). Kling runs through fal.ai; Runway uses its own key. Only needed for AI hero shots or full AI animation.', ['FAL_KEY', 'RUNWAY_API_KEY']],
   ['Voice', 'mic', 'Optional premium voices. Without it the studio uses free neural voices.', ['ELEVENLABS_API_KEY']],
   ['YouTube', 'tv', 'OAuth client from Google Cloud Console. The refresh token is filled in by Channel → Connect.', ['YT_CLIENT_ID', 'YT_CLIENT_SECRET', 'YT_REFRESH_TOKEN']],
-  ['Instagram', 'camera', 'Reels: the token from your Meta app (Instagram → API setup with Instagram login → Generate token). Live Shorts are posted as Reels; the token renews itself weekly.', ['IG_ACCESS_TOKEN']],
+  ['Instagram', 'camera', 'Reels: your Meta app’s Instagram App ID and secret (Instagram → API setup with Instagram login). Then Channel → Connect Instagram fills the token, which renews itself weekly.', ['IG_APP_ID', 'IG_APP_SECRET', 'IG_ACCESS_TOKEN']],
   ['Trends', 'trending', 'A plain YouTube Data API key (Google Cloud → Credentials → API key). Lets the trend scan see this week’s hottest kids videos.', ['YOUTUBE_API_KEY']],
 ]
 const SECTIONS = [

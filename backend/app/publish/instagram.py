@@ -11,6 +11,7 @@ container is FINISHED. Instagram allows 100 API posts a day per account.
 from __future__ import annotations
 
 import time
+from urllib.parse import urlencode
 
 import httpx
 
@@ -20,8 +21,36 @@ API = "https://graph.instagram.com/v21.0"
 KEY = "IG_ACCESS_TOKEN"
 
 
+SCOPES = "instagram_business_basic,instagram_business_content_publish"
+
+
 def token() -> str:
     return secret(KEY)
+
+
+def auth_url(redirect_uri: str, state: str) -> str:
+    """Instagram's own sign-in (no Facebook Page needed). The Meta app can be shared with other projects: each
+    Instagram account gets its own token, stored here only."""
+    return "https://www.instagram.com/oauth/authorize?" + urlencode({
+        "client_id": secret("IG_APP_ID"), "redirect_uri": redirect_uri, "response_type": "code",
+        "scope": SCOPES, "state": state, "enable_fb_login": "0", "force_reauth": "true"})
+
+
+def exchange_code(code: str, redirect_uri: str) -> dict:
+    """Code -> short-lived token -> 60-day token. Returns {'token', 'user_id', 'username', 'account_type'}."""
+    r = httpx.post("https://api.instagram.com/oauth/access_token", timeout=30, data={
+        "client_id": secret("IG_APP_ID"), "client_secret": secret("IG_APP_SECRET"), "grant_type": "authorization_code",
+        "redirect_uri": redirect_uri, "code": code})
+    if r.status_code >= 400:
+        raise RuntimeError(f"Instagram sign-in {r.status_code}: {r.text[:200]}")
+    short = r.json()["access_token"]
+    r = httpx.get("https://graph.instagram.com/access_token", timeout=30, params={
+        "grant_type": "ig_exchange_token", "client_secret": secret("IG_APP_SECRET"), "access_token": short})
+    if r.status_code >= 400:
+        raise RuntimeError(f"Instagram long-lived token {r.status_code}: {r.text[:200]}")
+    tok = r.json()["access_token"]
+    me_ = httpx.get(f"{API}/me", timeout=30, params={"fields": "user_id,username,account_type", "access_token": tok}).json()
+    return {"token": tok, **{k: me_.get(k) for k in ("user_id", "username", "account_type")}}
 
 
 def _get(path: str, **params) -> dict:
