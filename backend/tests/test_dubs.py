@@ -306,12 +306,13 @@ def test_backlog_draws_one_picture_and_dubs_every_language_without_shorts(monkey
     monkeypatch.setattr(dubs, "get_db", lambda: DB())
     import app.pipeline as pl
     monkeypatch.setattr(pl, "palette_for", lambda ep, s: "x")
-    drawn = []
-    monkeypatch.setattr(epr, "render", lambda sc, rs, work, log: drawn.append(sc) or {"video": tmp_path / "p.mp4", "segments": [{"start": 0, "lines": []}]})
+    drawn, rates = [], []
+    monkeypatch.setattr(epr, "render", lambda sc, rs, work, log: drawn.append(sc) or rates.append(rs["voice_rate"]) or {"video": tmp_path / "p.mp4", "segments": [{"start": 0, "lines": []}]})
     calls = []
     monkeypatch.setattr(dubs, "make", lambda eid, lg, pic, log=None, base=None, short=True: calls.append((lg, short, base["timeline"])) or {"status": "published"})
     out = dubs.backlog(4000, lambda *a: None)
     assert len(drawn) == 1 and all(g["kind"] != "hello" for g in drawn[0]["segments"])      # greeting left out
+    assert rates == ["-20%"]                                     # slower English timing leaves room for every language
     assert [c[0] for c in calls] == ["hi", "id", "es", "pt"] and not any(c[1] for c in calls)
     assert out == [f"top:{lg}:published" for lg in ("hi", "id", "es", "pt")]
     monkeypatch.setattr(dubs, "ai_room", lambda: 50)                                         # English keeps its AI share

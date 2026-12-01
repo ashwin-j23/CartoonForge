@@ -376,7 +376,10 @@ def backlog(budget_s: float, log=print) -> list[str]:
     sc["segments"] = segs
     var = ep.get("variant") or {}
     rs = {**s, "_meta": ep.get("meta") or {}, "_pace": var.get("pace") or s.get("pace"), "_thumb": var.get("thumb", "face"),
-          "_style": "classic", "_animation": "code", "_palette": ep.get("rendered_palette") or palette_for(ep, s)}
+          "_style": "classic", "_animation": "code", "_palette": ep.get("rendered_palette") or palette_for(ep, s),
+          # the English voice only sets the picture's timing here (it is replaced): slower English = room for languages
+          # that need more syllables (Indonesian, Hindi), so no line has to be rushed or cut
+          "voice_rate": s.get("dub_picture_rate", "-20%")}
     work = config.WORK_DIR / f"dubpic-{ep['id']}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
