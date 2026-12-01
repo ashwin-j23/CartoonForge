@@ -520,11 +520,11 @@ def publish_due() -> list[str]:
 SHORT_GAP = timedelta(minutes=60)    # no two videos go live closer than this: each gets its own first viewers
 
 
-def short_slot(at: datetime) -> str:
+def short_slot(at: datetime, per_day: int | None = None) -> str:
     """`at`, or the first later time with no other video within SHORT_GAP and fewer than `shorts_per_day` Shorts
     that day: each still gets hours of the Shorts feed's test window to itself."""
     db = get_db()
-    per_day = max(1, int(app_settings().get("shorts_per_day", 2)))
+    per_day = per_day or max(1, int(app_settings().get("shorts_per_day", 2)))
     rows = db.query("episodes", in_={"status": ["approved", "publishing"]}, limit=500)
     rows += db.query("episodes", eq={"status": "published"}, limit=200)
     used = [(_parse(e.get("publish_at") if e.get("status") != "published" else e.get("published_at")),
@@ -563,6 +563,35 @@ def shorts_wanted(parent_id: str) -> int:
     return max(1, min(4, distinct, int(app_settings().get("shorts_per_week", 7)) - len(others)))   # never a repeat clip
 
 
+def _short_record(p: dict, out: Path, n: int, song: bool, dur: float, source: str = "Cut from approved episode") -> dict:
+    """Store a cut Short and add it as an episode row (kind short) for its parent `p`."""
+    from .kids import hashtags
+    from .kids.meta import plain_words
+    db = get_db()
+    url = storage.put(out, f"{p['id']}/short-{n}-{int(time.time())}.mp4", "video/mp4")
+    m = p.get("meta") or {}
+    cat = categories.get(p["category"])
+    idea = (p['script'] or {}).get('title_idea') or p['topic']
+    # say what the Short really is: a sing-along only when it IS the song; otherwise the topic's search phrase
+    # the 3 Shorts that took off of the first 14 all ended "🎵 Sing Along! #shorts" (Nov 21 Studio report)
+    tail = "🎵 Sing Along! #shorts" if song else f"| {cat['name'].split('&')[0].strip()} for Kids #shorts"
+    title = plain_words(f"{idea} {tail}")[:100]
+    full = int((p.get('duration') or 600) // 60)
+    desc = (f"{'Sing along' if song else 'Watch'} with Hoppy and friends! The full {full}-minute episode "
+            f"\"{m.get('title', idea)}\" is on our channel.\n\n{(m.get('description') or '').split(chr(10))[0]}\n\n"
+            + hashtags.line(p["category"], p.get("script"), short=True))
+    ep = db.insert("episodes", {
+        "kind": "short", "parent_id": p["id"], "short_n": n, "status": "review", "category": p["category"], "topic": p["topic"],
+        "age_band": p["age_band"], "language": p.get("language", "en"), "script": p.get("script"),
+        "meta": {"title": title, "description": desc, "tags": (m.get("tags") or [])[:10] + ["shorts"],
+                 "category_id": "10" if song else m.get("category_id", "27")},
+        "video_url": url, "thumb_url": p.get("thumb_url"), "duration": round(dur, 1), "timeline": [],
+        "safety": p.get("safety"), "critic": p.get("critic"), "editions": {},
+        "qa": {"ok": True, "checks": [{"name": source, "ok": True, "detail": p["id"]}]}})
+    log(f"Short cut from '{p['topic']}' ({dur:.0f}s){'' if source.startswith('Cut from approved') else ' — ' + source}", ep=ep["id"])
+    return ep
+
+
 def make_short(parent_id: str, n: int = 0) -> dict:
     """Cut number `n` of the episode (its song first, then its liveliest segment) as a vertical Short."""
     from .render import episode as epr
@@ -572,7 +601,6 @@ def make_short(parent_id: str, n: int = 0) -> dict:
         raise ValueError("Parent episode has no video")
     cuts = _short_cuts(p)
     start, end, song = cuts[min(n, len(cuts) - 1)]
-    songs = [1] if song else []
     work = config.WORK_DIR / f"short-{parent_id}-{n}"
     work.mkdir(parents=True, exist_ok=True)
     try:
@@ -580,28 +608,7 @@ def make_short(parent_id: str, n: int = 0) -> dict:
         m = p.get("meta") or {}
         hook = m.get("thumb_text") or (p['script'] or {}).get('title_idea') or p['topic']
         out = epr.cut_short(src, max(0, start), end, work / "short.mp4", hook)
-        url = storage.put(out, f"{parent_id}/short-{n}-{int(time.time())}.mp4", "video/mp4")
-        cat = categories.get(p["category"])
-        from .kids import hashtags
-        idea = (p['script'] or {}).get('title_idea') or p['topic']
-        # say what the Short really is: a sing-along only when it IS the song; otherwise the topic's search phrase
-        # the 3 Shorts that took off of the first 14 all ended "🎵 Sing Along! #shorts" (Nov 21 Studio report)
-        tail = "🎵 Sing Along! #shorts" if songs else f"| {cat['name'].split('&')[0].strip()} for Kids #shorts"
-        from .kids.meta import plain_words
-        title = plain_words(f"{idea} {tail}")[:100]
-        full = int((p.get('duration') or 600) // 60)
-        desc = (f"{'Sing along' if songs else 'Watch'} with Hoppy and friends! The full {full}-minute episode "
-                f"\"{m.get('title', idea)}\" is on our channel.\n\n{(m.get('description') or '').split(chr(10))[0]}\n\n"
-                + hashtags.line(p["category"], p.get("script"), short=True))
-        ep = db.insert("episodes", {
-            "kind": "short", "parent_id": parent_id, "short_n": n, "status": "review", "category": p["category"], "topic": p["topic"],
-            "age_band": p["age_band"], "language": p.get("language", "en"), "script": p.get("script"),
-            "meta": {"title": title, "description": desc, "tags": (m.get("tags") or [])[:10] + ["shorts"],
-                     "category_id": "10" if songs else m.get("category_id", "27")},
-            "video_url": url, "thumb_url": p.get("thumb_url"), "duration": round(end - start, 1), "timeline": [],
-            "safety": p.get("safety"), "critic": p.get("critic"), "editions": {},
-            "qa": {"ok": True, "checks": [{"name": "Cut from approved episode", "ok": True, "detail": parent_id}]}})
-        log(f"Short cut from '{p['topic']}' ({end - start:.0f}s)", ep=ep["id"])
+        ep = _short_record(p, out, n, song, end - start)
         if app_settings().get("autopilot") or p.get("status") in ("published", "approved"):
             at = max(datetime.now(timezone.utc), _parse(p.get("publish_at")) or datetime.now(timezone.utc)) \
                 + timedelta(hours=26 + 24 * n)                       # one a day from the day after
@@ -609,6 +616,92 @@ def make_short(parent_id: str, n: int = 0) -> dict:
         return ep
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+CATALOGUE_KINDS = ("song", "movement", "game", "story", "explore", "learn")   # what a catalogue Short is drawn from, best first
+
+
+def catalogue_short(at: datetime, log_=None) -> dict | None:
+    """A Short from an episode that is already live (its stored copy is only a 540p preview): the one segment is drawn
+    again in 1080p from the script (its song first: the sing-along Shorts were the hits), cut vertical and booked at
+    `at`. Most-watched episodes first; each episode gives one catalogue Short every 3 weeks, a different segment
+    each time."""
+    import copy
+    from .render import episode as epr
+    db = get_db()
+    s = app_settings()
+    since = (datetime.now(timezone.utc) - timedelta(days=21)).isoformat(timespec="seconds")
+    recent = {e.get("parent_id") for e in db.query("episodes", eq={"kind": "short"}, gte={"created_at": since}, limit=500)}
+    pool = [e for e in db.query("episodes", eq={"status": "published"}, limit=500)
+            if e.get("kind", "episode") == "episode" and e.get("script") and e["id"] not in recent
+            and e.get("language", "en") == s.get("language", "en")]
+    pool.sort(key=lambda e: -int((e.get("stats") or {}).get("views") or 0))
+    for p in pool[:6]:
+        segs = [g for g in p["script"]["segments"] if g["kind"] in CATALOGUE_KINDS]
+        segs.sort(key=lambda g: CATALOGUE_KINDS.index(g["kind"]))
+        done = len([e for e in db.query("episodes", eq={"kind": "short"}, limit=500) if e.get("parent_id") == p["id"]])
+        if not segs:
+            continue
+        seg = segs[done % len(segs)]
+        sc = copy.deepcopy(p["script"])
+        sc["segments"] = [seg]
+        var = p.get("variant") or {}
+        rs = {**s, "_meta": p.get("meta") or {}, "_pace": var.get("pace") or s.get("pace"), "_style": "classic",
+              "_animation": "code", "_palette": p.get("rendered_palette") or palette_for(p, s)}
+        work = config.WORK_DIR / f"catshort-{p['id']}"
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            r = epr.render(sc, rs, work, lambda m: None)
+            song = seg["kind"] == "song"
+            reg = (r.get("song_regions") or [{}])[0] if song else {}
+            start = float(reg.get("start", 0.0))
+            end = min(float(reg.get("end", r["duration"])), start + 58, r["duration"] - 0.2)
+            m = p.get("meta") or {}
+            hook = m.get("thumb_text") or (p['script'] or {}).get('title_idea') or p['topic']
+            out = epr.cut_short(r["video"], start, end, work / "short.mp4", hook)
+            ep = _short_record(p, out, done, song, end - start, "Catalogue Short (segment drawn again in 1080p)")
+            return db.update("episodes", ep["id"], {"status": "approved", "publish_at": short_slot(at, per_day=3)})
+        except Exception as e:  # noqa: BLE001
+            log(f"Catalogue Short from '{p['topic']}' not made: {str(e)[:150]}", "warn", p["id"])
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return None
+
+
+def daily_minimum(days: int = 3, budget_s: float = 1800) -> list[str]:
+    """Hoppy Hop Hop posts at least `daily_min_videos` (3) a day: for today and the next days, count the episodes,
+    compilations and Shorts that go live; any day short of it gets catalogue Shorts (at most 3 a day in all)."""
+    s = app_settings()
+    want = int(s.get("daily_min_videos", 3))
+    if not want:
+        return []
+    tz = ZoneInfo(s.get("timezone") or "UTC")
+    db = get_db()
+    t0, made = time.time(), []
+    for d in range(days):
+        day = (datetime.now(tz) + timedelta(days=d)).date()
+        rows = db.query("episodes", in_={"status": ["approved", "publishing", "published"]}, limit=500, light=True)
+
+        def on_day(e):
+            w = _parse(e.get("published_at") if e.get("status") == "published" else e.get("publish_at"))
+            return w and w.astimezone(tz).date() == day and e.get("kind", "episode") in ("episode", "short", "compilation")
+        have = sum(1 for e in rows if on_day(e))
+        for _ in range(max(0, want - have)):
+            if time.time() - t0 > budget_s:
+                return made
+            noon = datetime(day.year, day.month, day.day, 12, tzinfo=tz).astimezone(timezone.utc)
+            at = max(noon, datetime.now(timezone.utc) + timedelta(hours=1))
+            ep = catalogue_short(at)
+            if not ep:
+                return made
+            if _parse(ep.get("publish_at")).astimezone(tz).date() != day:
+                log(f"Daily minimum: {day} has {have} videos; the extra Short landed on {ep['publish_at'][:10]}", "warn")
+            made.append(ep["id"])
+            have += 1
+        if have < want:
+            log(f"Daily minimum: {day} has only {have} of {want} videos", "warn")
+    return made
 
 
 def make_compilation(minutes: int | None = None) -> dict:
@@ -864,6 +957,10 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
             out["approved"] = automation.auto_approve()
             out["auto_review"] = automation.auto_review()
             out["published"] += publish_due()
+            try:                                   # at least 3 videos every day on the main channel
+                out["daily_min"] = daily_minimum(budget_s=max(600, min(2400, budget_s - (time.time() - t0))))
+            except Exception as e:  # noqa: BLE001
+                out["daily_min"] = f"skipped: {str(e)[:120]}"
             try:                                   # the dubbed channel: new voices on finished pictures
                 from . import dubs
                 out["dubs"] = dubs.run(max(600, min(4000, budget_s - (time.time() - t0))))

@@ -36,7 +36,7 @@ def test_videos_that_lost_made_for_kids_are_switched_back(monkeypatch):
 def test_song_shorts_use_the_title_format_that_took_off():
     import inspect
     from app import pipeline
-    assert "🎵 Sing Along! #shorts" in inspect.getsource(pipeline.make_short)
+    assert "🎵 Sing Along! #shorts" in inspect.getsource(pipeline._short_record)   # shared by every Short source
 
 
 def test_shorts_upload_as_not_made_for_kids_long_videos_as_made_for_kids():

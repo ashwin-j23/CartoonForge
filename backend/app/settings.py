@@ -79,6 +79,7 @@ DEFAULTS: dict = {
     "cta_line": "Grown-ups, tap subscribe so we can play again soon!",
     "shorts_from_episodes": True,         # every episode's song becomes a vertical Short (discovery)
     "shorts_per_week": 14,                # about two Shorts a day, cut from the week's episodes (song first, then lively bits)
+    "daily_min_videos": 3,                # main channel: episodes + Shorts + compilations going live each day, at least
     "shorts_per_day": 2,                  # Shorts on one day at most (each gets hours of the feed's test to itself)
     "book_series": False,                 # automatic book series: next story of a book each day (app/kids/series.py)
     "book_series_per_day": 1,             # how many of the daily episodes come from the book series

@@ -74,3 +74,19 @@ def test_overdue_video_on_a_full_day_moves_to_a_new_slot(monkeypatch):
     monkeypatch.setattr(pipeline, "publish", lambda eid, force=False: None)
     assert late["id"] not in pipeline.publish_due()
     assert db.get("episodes", late["id"])["publish_at"] > datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def test_a_day_short_of_three_videos_gets_catalogue_shorts(monkeypatch):
+    db = get_db()
+    for e in db.query("episodes", in_={"status": ["approved", "published", "publishing"]}, limit=500):
+        db.delete("episodes", e["id"])
+    made = []
+
+    def fake(at, log_=None):
+        made.append(at)
+        return db.insert("episodes", {"kind": "short", "status": "approved", "topic": "C",
+                                      "publish_at": at.isoformat(timespec="seconds")})
+    monkeypatch.setattr(pipeline, "catalogue_short", fake)
+    out = pipeline.daily_minimum(days=1)
+    assert len(out) == 3 and len(made) == 3                     # an empty day gets three
+    assert pipeline.daily_minimum(days=1) == []                 # and is then full
