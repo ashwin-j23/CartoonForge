@@ -22,7 +22,7 @@ def test_kit_sizes(tmp_path):
 def test_croakaboo_kit_has_banner_profile_and_watermark_for_both_channels(tmp_path):
     from PIL import Image
     from app.render import brandkit
-    files = brandkit.kit(tmp_path)
+    files = brandkit.kit_peek(tmp_path)
     sizes = {f.name: Image.open(f).size for f in files}
     assert sizes["croakaboo-banner-2560x1440.png"] == (2560, 1440) and sizes["croakaboo-world-banner-2560x1440.png"] == (2560, 1440)
     assert sizes["croakaboo-profile-800x800.png"] == (800, 800) and sizes["croakaboo-watermark-150x150.png"] == (150, 150)

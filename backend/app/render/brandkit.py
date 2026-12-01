@@ -255,8 +255,191 @@ def kit(out_dir: Path) -> list[Path]:
     return files
 
 
+
+
+# ================================================================ v2 "peekaboo" kit (Dec 2026, drawn from scratch)
+PLUM, MAGENTA, PEACH = (108, 72, 236), (255, 84, 168), (255, 182, 72)
+
+
+def _diag(w, h, a, b, c):
+    """Diagonal three-colour gradient (top-left a -> middle b -> bottom-right c)."""
+    import numpy as np
+    yy, xx = np.mgrid[0:h, 0:w]
+    t = (xx / w * .6 + yy / h * .4)
+    A, B, C = (np.array(x, float) for x in (a, b, c))
+    k1 = np.clip(t / .55, 0, 1)[..., None]
+    k2 = np.clip((t - .55) / .45, 0, 1)[..., None]
+    img = np.where((t < .55)[..., None], A + (B - A) * k1, B + (C - B) * k2)
+    return Image.fromarray(img.astype("uint8"), "RGB").convert("RGBA")
+
+
+def _bokeh(im: Image.Image, n: int, seed: int, rmin: int, rmax: int):
+    rnd = random.Random(seed)
+    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for _ in range(n):
+        x, y, r = rnd.uniform(0, im.width), rnd.uniform(0, im.height), rnd.uniform(rmin, rmax)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, rnd.randint(18, 46)))
+    im.alpha_composite(layer.filter(ImageFilter.GaussianBlur(rmin // 3 or 1)))
+    d = ImageDraw.Draw(im)
+    for _ in range(n * 2):                                            # confetti dots
+        x, y, r = rnd.uniform(0, im.width), rnd.uniform(0, im.height), rnd.uniform(3, 9) * im.width / 2560
+        d.ellipse([x - r, y - r, x + r, y + r], fill=rnd.choice([YELLOW, WHITE, (120, 230, 255), (160, 255, 150)]) + (220,))
+
+
+def _sign(w: int, h: int, tilt: float = -3.0) -> Image.Image:
+    """A chunky toy sign: white board, thick navy outline, a cream inner border and a drop shadow."""
+    pad = 60
+    im = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rr = h // 4
+    d.rounded_rectangle([pad + 10, pad + 22, pad + w + 10, pad + h + 22], rr, fill=NAVY_DEEP + (110,))
+    im = im.filter(ImageFilter.GaussianBlur(10))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([pad, pad, pad + w, pad + h], rr, fill=NAVY_DEEP + (255,))
+    b = max(10, h // 18)
+    d.rounded_rectangle([pad + b, pad + b, pad + w - b, pad + h - b], rr - b, fill=WHITE + (255,))
+    d.rounded_rectangle([pad + b * 2.2, pad + b * 2.2, pad + w - b * 2.2, pad + h - b * 2.2], rr - b * 2,
+                        outline=(255, 226, 150, 255), width=max(4, b // 2))
+    return im.rotate(tilt, resample=Image.BICUBIC, expand=True)
+
+
+def _bubble(text: str, size: int) -> Image.Image:
+    f = font(size)
+    tw = int(f.getlength(text))
+    w, h = tw + size * 2, int(size * 2.1)
+    im = Image.new("RGBA", (w + 20, h + size + 20), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([10, 10, 10 + w, 10 + h], h // 2, fill=WHITE + (255,), outline=NAVY_DEEP + (255,), width=max(5, size // 9))
+    d.polygon([(30 + w * .18, 8 + h), (24 + w * .1, 10 + h + size * .9), (40 + w * .3, 8 + h)], fill=WHITE + (255,),
+              outline=NAVY_DEEP + (255,))
+    d.line([(30 + w * .18, 4 + h), (40 + w * .3, 4 + h)], fill=WHITE + (255,), width=max(7, size // 7))
+    d.text((10 + (w - tw) / 2, 10 + (h - size) / 2 - size * .08), text, font=f, fill=CORAL)
+    return im
+
+
+def _head(cid: str, h: int, arms: str = "up", frac: float = .62) -> Image.Image:
+    """The top `frac` of a character (head, and raised paws when arms='up'): for peeking over things."""
+    sp = sprite(cid, h, 2, "open", "excited", arms)
+    bb = sp.getbbox()
+    return sp.crop((bb[0], bb[1], bb[2], bb[1] + int((bb[3] - bb[1]) * frac)))
+
+
+def banner_peek(out: Path, world: bool = False) -> Path:
+    """Croakaboo = peekaboo: Hoppy peeks over a big toy sign with the logo; friends peek up from the lily pads."""
+    _setup()
+    c = _diag(BW, BH, PLUM, MAGENTA, PEACH)
+    rays = Image.new("RGBA", (BW, BH), (0, 0, 0, 0))
+    _rays(ImageDraw.Draw(rays), BW // 2, 760, 26, 22, BW * 1.3)
+    c.alpha_composite(rays.filter(ImageFilter.GaussianBlur(4)))
+    glow = Image.new("RGBA", (BW, BH), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([BW // 2 - 800, 360, BW // 2 + 800, 1160], fill=(255, 240, 200, 120))
+    c.alpha_composite(glow.filter(ImageFilter.GaussianBlur(130)))
+    _bokeh(c, 46, 9 if not world else 10, 30, 90)
+    # bottom: big overlapping lily pads, friends' heads peeking between them (TV/desktop edges)
+    rnd = random.Random(5)
+    for x, y, w, fl in ((120, 1330, 420, True), (520, 1380, 380, False), (980, 1400, 360, False), (1580, 1400, 380, True),
+                        (2040, 1370, 400, False), (2440, 1330, 420, True)):
+        pad = _lily_pad(w, rnd.uniform(-25, 25), fl)
+        c.alpha_composite(pad, (x - pad.width // 2, y - pad.height // 2))
+    for cid, x, h in (("pip", 230, 300), ("mimi", 470, 330), ("bo", 2090, 330), ("zuzu", 2330, 300)):
+        hd = _head(cid, h, "up", .7)
+        if cid in ("bo", "zuzu"):
+            hd = hd.transpose(Image.FLIP_LEFT_RIGHT)
+        c.alpha_composite(hd, (x - hd.width // 2, 1290 - hd.height))
+        pad = _lily_pad(int(h * 1.25), rnd.uniform(-20, 20), False)
+        c.alpha_composite(pad, (x - pad.width // 2, 1250))
+    sun = sprite("sunny", 270, 1, "open", "happy", "down")
+    c.alpha_composite(sun, (2230, 60))
+    nana = sprite("nana", 190, 1, "open", "happy", "wave")
+    c.alpha_composite(nana, (110, 120))
+    # the sign with the logo fills the phone-safe band; Hoppy peeks around its left edge, big, inside the band
+    sx0, sy0, sx1, sy1 = SAFE[0] + 330, SAFE[1] + 22, SAFE[2] - (250 if world else 10), SAFE[3] - 70
+    hp = sprite("hoppy", 600, 2, "open", "excited", "up")              # whole frog: phones crop his legs, TV shows them
+    hx, feet = SAFE[0] + 210, 1235
+    c.alpha_composite(_shadow(int(hp.width * .7), 36, 80), (hx - int(hp.width * .35), feet - 18))
+    c.alpha_composite(hp, (hx - hp.width // 2, feet - hp.height))
+    pad = _lily_pad(420, 5, True)
+    c.alpha_composite(pad, (hx - pad.width // 2, feet - pad.height // 2 - 20))
+    sg = _sign(sx1 - sx0, sy1 - sy0, -2.0)
+    c.alpha_composite(sg, ((sx0 + sx1) // 2 - sg.width // 2, (sy0 + sy1) // 2 - sg.height // 2))
+    lg = logo(1300)
+    room_w, room_h = (sx1 - sx0) - 110, (sy1 - sy0) - (95 if world else 55)
+    k = min(room_w / lg.width, room_h / lg.height)
+    lg = lg.resize((int(lg.width * k), int(lg.height * k)), Image.LANCZOS).rotate(-2.0, resample=Image.BICUBIC, expand=True)
+    lcx = (sx0 + sx1) // 2
+    c.alpha_composite(lg, (lcx - lg.width // 2, (sy0 + sy1) // 2 - lg.height // 2 - 8))
+    tag = _pill(WORLD_TAG if world else TAGLINE, 46, CORAL)
+    c.alpha_composite(tag, ((sx0 + sx1) // 2 - tag.width // 2, sy1 - 20))
+    if world:
+        gl = _globe(250)
+        gx = sx1 + (SAFE[2] - sx1) // 2 + 10
+        c.alpha_composite(gl, (gx - gl.width // 2, (sy0 + sy1) // 2 - gl.height // 2 - 40))
+        wp = _pill("WORLD", 44, BLUE)
+        c.alpha_composite(wp, (gx - wp.width // 2, (sy0 + sy1) // 2 + gl.height // 2 - 60))
+    bub = _bubble("Croak-a-BOO!", 46)
+    c.alpha_composite(bub, (hx - 40, SAFE[1] - 30))
+    for x, y, s, col in ((SAFE[0] + 40, SAFE[1] + 40, 44, YELLOW), (SAFE[2] - 20, SAFE[3] - 40, 40, WHITE),
+                         (1250, 330, 34, YELLOW), (1700, 300, 28, WHITE), (900, 1000, 30, WHITE)):
+        c.alpha_composite(_star(s, col), (x - s // 2, y - s // 2))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    c.convert("RGB").save(out, "PNG", optimize=True)
+    return out
+
+
+def avatar_peek(out: Path, size: int = 800, world: bool = False) -> Path:
+    """Hoppy peeking up from the bottom edge (big eyes fill the circle) on the purple-pink brand gradient,
+    inside a thick sunny ring: clear at 40 px, different from every frog avatar on YouTube."""
+    _setup()
+    s = size * 2
+    disc = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(disc).ellipse([0, 0, s - 1, s - 1], fill=255)
+    bg = _diag(s, s, PLUM, MAGENTA, PEACH)
+    rays = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    _rays(ImageDraw.Draw(rays), s / 2, s * .9, 16, 34, s * 1.2)
+    bg.alpha_composite(rays.filter(ImageFilter.GaussianBlur(4)))
+    _bokeh(bg, 10, 3, s // 30, s // 12)
+    hd = _head("hoppy", int(s * 1.45), "up", .52)
+    hd = hd.resize((int(s * .98), int(hd.height * s * .98 / hd.width)), Image.LANCZOS)
+    sh = Image.new("RGBA", hd.size, (0, 0, 0, 0))
+    sh.paste(NAVY_DEEP + (120,), (0, 0), hd.getchannel("A"))
+    y = s - hd.height - int(s * .02)
+    bg.alpha_composite(sh.filter(ImageFilter.GaussianBlur(s // 70)), ((s - hd.width) // 2, y + s // 60))
+    bg.alpha_composite(hd, ((s - hd.width) // 2, y))
+    for x, yy, z in ((.22, .2, .075), (.78, .18, .06), (.86, .34, .035)):
+        st = _star(int(s * z), WHITE)
+        bg.alpha_composite(st, (int(s * x - st.width / 2), int(s * yy - st.height / 2)))
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    im.paste(bg, (0, 0), disc)
+    d = ImageDraw.Draw(im)
+    w = int(s * .05)
+    d.ellipse([w / 2, w / 2, s - w / 2, s - w / 2], outline=YELLOW + (255,), width=w)
+    d.ellipse([w, w, s - w, s - w], outline=WHITE + (255,), width=int(s * .012))
+    d.ellipse([0, 0, s - 1, s - 1], outline=NAVY_DEEP + (255,), width=int(s * .012))
+    if world:
+        gl = _globe(int(s * .32))
+        im.alpha_composite(gl, (int(s * .66), int(s * .04)))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.resize((size, size), Image.LANCZOS).save(out, "PNG", optimize=True)
+    return out
+
+
+def kit_peek(out_dir: Path) -> list[Path]:
+    d = Path(out_dir)
+    files = []
+    for world, tag in ((False, "croakaboo"), (True, "croakaboo-world")):
+        files.append(banner_peek(d / f"{tag}-banner-2560x1440.png", world))
+        av = avatar_peek(d / f"{tag}-profile-800x800.png", world=world)
+        files += [av, watermark(av, d / f"{tag}-watermark-150x150.png")]
+    return files
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("out_dir")
-    for f in kit(Path(ap.parse_args().out_dir)):
+    ap.add_argument("--v1", action="store_true", help="the earlier blue-sky pond kit")
+    a = ap.parse_args()
+    for f in (kit if a.v1 else kit_peek)(Path(a.out_dir)):
         print(f)
