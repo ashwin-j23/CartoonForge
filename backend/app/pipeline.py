@@ -362,11 +362,11 @@ def approve(eid: str, publish_at: str | None) -> dict:
 
 
 BINGE = {   # every video also lands in one of these, so a child who finishes one gets the next on autoplay
-    "episode": ("🐰 All Hoppy Hop Hop Episodes | Songs, Stories & Learning for Kids",
-                "Every Hoppy Hop Hop cartoon in one place: songs, bedtime stories, counting, colours, animals and more "
+    "episode": ("🐰 All Croakaboo Episodes | Songs, Stories & Learning for Kids",
+                "Every Croakaboo cartoon in one place: songs, bedtime stories, counting, colours, animals and more "
                 "for toddlers and preschoolers. Press play and let Hoppy keep the fun going!"),
     "short": ("🎵 Sing-Along Shorts for Toddlers | Nursery Rhymes & Kids Songs",
-              "Short, happy sing-along clips from Hoppy Hop Hop for toddlers and preschoolers."),
+              "Short, happy sing-along clips from Croakaboo for toddlers and preschoolers."),
 }
 
 
@@ -670,7 +670,7 @@ def catalogue_short(at: datetime, log_=None) -> dict | None:
 
 
 def daily_minimum(days: int = 3, budget_s: float = 1800) -> list[str]:
-    """Hoppy Hop Hop posts at least `daily_min_videos` (3) a day: for today and the next days, count the episodes,
+    """The main channel posts at least `daily_min_videos` (3) a day: for today and the next days, count the episodes,
     compilations and Shorts that go live; any day short of it gets catalogue Shorts (at most 3 a day in all)."""
     s = app_settings()
     want = int(s.get("daily_min_videos", 3))
@@ -727,7 +727,7 @@ def make_compilation(minutes: int | None = None) -> dict:
         files = [storage.fetch(e["video_url"]) for e in picked]
         out = epr.compile_videos(files, work / "compilation.mp4")
         url = storage.put(out, f"compilations/{out.parent.name}.mp4", "video/mp4")
-        name = s.get("channel_name", "Hoppy Hop Hop")
+        name = s.get("channel_name", "Croakaboo")
         rows, t = [], 0.0
         for e in picked:
             rows.append(f"{int(t) // 60}:{int(t) % 60:02d} {(e.get('meta') or {}).get('title', e['topic'])[:60]}")

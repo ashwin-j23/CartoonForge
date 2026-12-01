@@ -103,7 +103,7 @@ def fit_title(title: str, limit: int = TITLE_MAX) -> str:
 def build(script: dict, settings: dict, timeline: list[dict] | None = None) -> dict:
     cat = categories.get(script["category"])
     b = psychology.band(script["age_band"])
-    name = settings.get("channel_name", "Hoppy Hop Hop")
+    name = settings.get("channel_name", "Croakaboo")
     style = (settings.get("_variant") or {}).get("title", "search")
     phrase, series = SEARCH.get(script["category"], (f"{cat['name'].split('&')[0].strip()} for Kids", ""))
     # the most exciting part first (what the child will SEE), then the search phrase; never the channel name

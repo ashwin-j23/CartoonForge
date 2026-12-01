@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import Icon from './icons'
 
 /**
- * Two YouTube channels, one studio: the English channel (Hoppy Hop Hop) and the dubbed one (Hoppy Hop Hop World).
+ * Two YouTube channels, one studio: the English channel (Croakaboo) and the dubbed one (Croakaboo World).
  * Every list, card and calendar entry carries `channel` ('en' | 'world'); the switch in the sidebar filters all pages.
  */
 export const CHANNELS = {
-  en: { label: 'Hoppy Hop Hop', short: 'English', emoji: '🐸', tone: 'en' },
-  world: { label: 'Hoppy Hop Hop World', short: 'World', emoji: '🌍', tone: 'world' },
+  en: { label: 'Croakaboo', short: 'English', emoji: '🐸', tone: 'en' },
+  world: { label: 'Croakaboo World', short: 'World', emoji: '🌍', tone: 'world' },
 }
 const KEY = 'cf.channel'
 const EVT = 'cf:channel'

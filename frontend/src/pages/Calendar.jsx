@@ -266,8 +266,8 @@ export default function Calendar() {
           <div className="sch-legend">
             {FILTERS.map((s) => <span key={s}><i className={`st-${s}`} />{label(s)}</span>)}
             {view === 'month' && <span><i className="world" />World day</span>}
-            {channel !== 'en' && <span><span className="ch-badge world">🌍</span>Hoppy Hop Hop World (dubs)</span>}
-            {channel !== 'world' && <span><span className="ch-badge en">🐸</span>Hoppy Hop Hop (English)</span>}
+            {channel !== 'en' && <span><span className="ch-badge world">🌍</span>Croakaboo World (dubs)</span>}
+            {channel !== 'world' && <span><span className="ch-badge en">🐸</span>Croakaboo (English)</span>}
           </div>
         </div>
 

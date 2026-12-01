@@ -41,7 +41,7 @@ export default function Feedback() {
   const [done, setDone] = useState(false)
   const set = (k, val) => setF((x) => ({ ...x, [k]: val }))
 
-  useEffect(() => { document.title = 'Hoppy Hop Hop · Feedback' }, [])
+  useEffect(() => { document.title = 'Croakaboo · Feedback' }, [])
   useEffect(() => { if (v) call(`/public/episode/${encodeURIComponent(v)}`).then(setEp, () => setEp(null)) }, [v])
 
   const send = async (e) => {
@@ -56,7 +56,7 @@ export default function Feedback() {
   return (
     <div className="fb-page">
       <header className="fb-head">
-        <img src="/hoppy-logo.png" alt="Hoppy Hop Hop" className="fb-logo" />
+        <img src="/hoppy-logo.png" alt="Croakaboo" className="fb-logo" />
       </header>
       <main className="fb-card">
         {done ? (

@@ -1,4 +1,4 @@
-"""Hoppy Hop Hop brand kit: logo lockup, YouTube banner, profile picture and video watermark.
+"""Croakaboo brand kit: logo lockup, YouTube banner, profile picture and video watermark.
 
     python -m app.render.branding OUT_DIR
 
@@ -39,7 +39,7 @@ SKY_TOP, SKY_LOW = (36, 140, 236), (178, 228, 255)
 BW, BH = 2560, 1440
 SAFE = (507, 508, 2053, 931)
 BAND = (0, 508, 2560, 931)
-NAME = "Hoppy Hop Hop"
+NAME = "Croakaboo"
 RIBBON = "Songs & stories for little ones!"
 
 

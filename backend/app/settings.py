@@ -9,8 +9,8 @@ from . import config
 from .db import get_db
 
 DEFAULTS: dict = {
-    "channel_name": "Hoppy Hop Hop",
-    "channel_handle": "@HoppyHopHopTV",
+    "channel_name": "Croakaboo",
+    "channel_handle": "@Croakaboo",
     "site_url": "",
     "feedback_cta": False,                # end card + description link asking grown-ups for feedback (off: an outside
                                           # link in every description reads as template-made)

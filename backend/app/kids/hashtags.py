@@ -11,7 +11,7 @@ import json
 import re
 from datetime import date
 
-BRAND = "#HoppyHopHop"
+BRAND = "#Croakaboo"
 
 # category -> hashtags in priority order (first ones show above the title)
 CATEGORY = {

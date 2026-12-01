@@ -11,7 +11,7 @@ Storyboard
   7.3-8.0  a soft plum iris closes
 
 Kid-safe: no flashes (luminance changes are slow), no scary motion, bright but age-capped colour.
-`python -m app.render.intro OUT.mp4 [--name "Hoppy Hop Hop"]` renders it; `layers()` exports the pieces for SVGator.
+`python -m app.render.intro OUT.mp4 [--name "Croakaboo"]` renders it; `layers()` exports the pieces for SVGator.
 """
 from __future__ import annotations
 
@@ -223,7 +223,7 @@ def _tagline(text: str):
     return pill
 
 
-def render(out: Path, name: str = "Hoppy Hop Hop", tagline: str = TAGLINE, log=print) -> Path:
+def render(out: Path, name: str = "Croakaboo", tagline: str = TAGLINE, log=print) -> Path:
     from .styles import set_style
     set_style("classic")
     palette.set_current(PALETTE, "preschool")
@@ -254,7 +254,7 @@ def _b64(im: Image.Image, fmt="PNG") -> str:
     return f"data:image/{fmt.lower()};base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def layers(out: Path, name: str = "Hoppy Hop Hop", tagline: str = TAGLINE, scale: float = .5) -> Path:
+def layers(out: Path, name: str = "Croakaboo", tagline: str = TAGLINE, scale: float = .5) -> Path:
     """A layered SVG of the intro's final frame for SVGator: background, Sunny, each friend, Hoppy, each letter
     of the name, the tagline, sparkles — every piece its own named group, positioned where the video ends, so
     each can be keyframed in SVGator. Raster pieces are embedded PNGs; the canvas is 1920x1080 scaled by `scale`."""
@@ -310,7 +310,7 @@ if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--name", default="Hoppy Hop Hop")
+    ap.add_argument("--name", default="Croakaboo")
     ap.add_argument("--tagline", default=TAGLINE)
     ap.add_argument("--svg", default="")
     a = ap.parse_args()

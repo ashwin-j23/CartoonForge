@@ -1,6 +1,6 @@
 """The dubbed channel: one picture, many languages.
 
-Hoppy Hop Hop (the main channel) is English only. Each finished English episode is dubbed into every language in
+The main channel is English only. Each finished English episode is dubbed into every language in
 Settings → editions and uploaded to a second YouTube channel (Channel page → Connect dubbed channel). Nothing is drawn
 again: the episode's own picture is reused, only the voices are new, fitted line by line into the original's timing.
 The state lives on the English episode: editions[lang] = {status, youtube, publish_at, error, tries}.
@@ -139,7 +139,7 @@ def dub_meta(ep: dict, lang: str, script: dict | None = None) -> dict:
     native = languages.LANGS[lang][1]
     name = channel_name()
     desc = re.sub(r"\S*youtube\.com/@\S+", "", loc.get("description") or "").replace("👉 \n", "\n").strip()
-    main = app_settings().get("channel_name", "Hoppy Hop Hop")
+    main = app_settings().get("channel_name", "Croakaboo")
     if name != main:                                        # 'subscribe to …' means this channel, not the English one
         desc = re.sub(rf"{re.escape(main)}(?! World)", name, desc, count=1)
     if script and len(ep.get("timeline") or []) == len(script["segments"]):
@@ -161,7 +161,7 @@ def channel_name() -> str:
             db.set_setting("dub_channel_cache", ch)
         except Exception:  # noqa: BLE001
             pass
-    return ch.get("title") or f"{app_settings().get('channel_name', 'Hoppy Hop Hop')} World"
+    return ch.get("title") or f"{app_settings().get('channel_name', 'Croakaboo')} World"
 
 
 def thumb(ep: dict, lang: str, out: Path) -> Path:
@@ -583,7 +583,7 @@ def upload_shorts(budget_s: float = 600, log=print) -> list[str]:
             when = next_slot(db.query("episodes", in_={"status": ["approved", "published"]}, limit=500, light=True),
                              after + timedelta(hours=12))
             desc = (f"{SING.get(lg, '')} 🎵\n\n{(ed.get('youtube') or {}).get('url', '')}\n\n"
-                    f"{languages.LANGS[lg][1]} · {channel_name()}\n\n{TAGS.get(lg, '')} #HoppyHopHop #shorts").strip()
+                    f"{languages.LANGS[lg][1]} · {channel_name()}\n\n{TAGS.get(lg, '')} #Croakaboo #shorts").strip()
             s = app_settings()
             mfk = s.get("dub_shorts_made_for_kids")
             res = youtube.upload(f, sh["title"], desc, ["shorts", languages.name(lg)] + list((e.get("meta") or {}).get("tags") or [])[:8],

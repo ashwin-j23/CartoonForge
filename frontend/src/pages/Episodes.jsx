@@ -106,7 +106,7 @@ export default function Episodes() {
   return (
     <div className="page">
       <PageHead title={channel === 'all' ? 'Episodes' : `Episodes · ${CHANNELS[channel].label}`}
-        sub={channel === 'world' ? 'Dubs on Hoppy Hop Hop World: one row per language, made from the English episode.'
+        sub={channel === 'world' ? 'Dubs on Croakaboo World: one row per language, made from the English episode.'
           : channel === 'en' ? 'Everything on the English channel, from first draft to live on YouTube.'
           : 'Both channels. The badge on each video says where it goes: 🐸 English or 🌍 World.'}>
         <Link to="/calendar" className="btn"><Icon name="calendar" size={16} />Schedule</Link>
@@ -152,7 +152,7 @@ export default function Episodes() {
       </nav>
 
       {hiddenDubs > 0 && (
-        <p className="muted small eps-note"><span className="ch-badge world">🌍</span> {hiddenDubs} dub{hiddenDubs === 1 ? '' : 's'} waiting to be made are hidden here: switch the channel to <b>Hoppy Hop Hop World</b> to see them.</p>
+        <p className="muted small eps-note"><span className="ch-badge world">🌍</span> {hiddenDubs} dub{hiddenDubs === 1 ? '' : 's'} waiting to be made are hidden here: switch the channel to <b>Croakaboo World</b> to see them.</p>
       )}
       <div className="eps-toolbar">
         <label className="search-box">

@@ -111,7 +111,7 @@ function Analytics() {
 
       {langs.length > 0 && (
         <section className="card flush ch-panel world">
-          <div className="card-head pad"><h2><span aria-hidden="true">🌍</span>Hoppy Hop Hop World · by language</h2><span className="muted small">Views are read from YouTube once a day</span></div>
+          <div className="card-head pad"><h2><span aria-hidden="true">🌍</span>Croakaboo World · by language</h2><span className="muted small">Views are read from YouTube once a day</span></div>
           <div className="scroll-x">
             <table className="table">
               <thead><tr><th>Language</th><th className="num">Dubs live</th><th>Views</th><th className="num">Likes</th></tr></thead>

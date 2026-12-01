@@ -74,7 +74,7 @@ export default function Home() {
       <section className="home-hero">
         <div className="home-hero-text">
           <div className="eyebrow"><Icon name="sun" size={14} />{greeting()}</div>
-          <h1>{channel === 'world' ? CHANNELS.world.label : channel === 'en' ? (s?.channel_name || 'Hoppy Hop Hop') : `${s?.channel_name || 'Hoppy Hop Hop'} Studio`}</h1>
+          <h1>{channel === 'world' ? CHANNELS.world.label : channel === 'en' ? (s?.channel_name || 'Croakaboo') : `${s?.channel_name || 'Croakaboo'} Studio`}</h1>
           <p className="sub">
             {s ? <>Ages <b>{s.age_band}</b> · <b>{s.target_minutes}</b>-minute episodes · {s.autopilot ? 'Autopilot publishes episodes that clear the bar' : 'Every episode waits for your review'}</> : <span className="skel sub-skel" />}
           </p>

@@ -1271,7 +1271,7 @@ def yt_callback(request: Request, code: str = "", state: str = "", error: str = 
             taken = None
         if taken == info["id"]:
             raise RuntimeError("That is the English channel - choose the other channel on the Google screen" if dub
-                               else "That is the dubbed channel - choose Hoppy Hop Hop on the Google screen")
+                               else "That is the dubbed channel - choose the English channel on the Google screen")
         save_secrets({"YT_DUB_REFRESH_TOKEN" if dub else "YT_REFRESH_TOKEN": tok})
         get_db().set_setting("dub_channel_cache" if dub else "channel_cache", None)
         if dub:

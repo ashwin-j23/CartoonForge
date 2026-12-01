@@ -45,7 +45,7 @@ class Timeline:
         self.outro = audio["outro_start"]
         self.starts = [s["start"] for s in self.scenes]
         self.seg_starts = [s["start"] for s in self.segments]
-        self.channel = settings.get("channel_name", "Hoppy Hop Hop")
+        self.channel = settings.get("channel_name", "Croakaboo")
         self.cta = settings.get("cta_line", "") if settings.get("growth_cta", True) else ""
         # YouTube turns comments off on made-for-kids videos: the end card points grown-ups to the feedback form
         self.fb_cta = (settings.get("feedback_cta_line") or FEEDBACK_CTA) if settings.get("feedback_cta", False) else ""

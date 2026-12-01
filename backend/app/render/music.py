@@ -311,8 +311,11 @@ def _sung(word: str, voice: str, semis: float) -> np.ndarray | None:
 
 
 def _hook_words(channel: str) -> list[str]:
-    """The sung hook = the channel name, word by word ('Hoppy Hop Hop' -> Hoppy / Hop / Hop!)."""
+    """The sung hook = the channel name, word by word ('Hoppy Hop Hop' -> Hoppy / Hop / Hop!); a one-word name is sung
+    syllable by syllable ('Croakaboo' -> Croa / ka / boo!)."""
     words = [w for w in re.findall(r"[A-Za-z']+", channel)][:4] or ["Hello"]
+    if len(words) == 1 and len(words[0]) > 5:
+        words = re.findall(r"[^aeiouy]*[aeiouy]+(?:[^aeiouy]*$|[^aeiouy](?=[^aeiouy]))?", words[0], re.I)[:4] or words
     words[-1] += "!"
     return words
 
