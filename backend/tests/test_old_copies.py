@@ -49,3 +49,11 @@ def test_titles_without_latin_letters_never_count_as_the_same_episode(monkeypatc
     monkeypatch.setattr(youtube.httpx, "get", get)
     monkeypatch.setattr(youtube, "update_video", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not hide")))
     assert youtube.hide_old_copies({"A": "हॉपी और दोस्त"}) == []
+
+
+def test_series_playlist_link_goes_under_the_first_paragraph_once():
+    d = "A gentle fable.\n\n0:00 Start\n1:00 Song"
+    out = youtube.playlist_link(d, "PL1", "More: Storybook")
+    assert out.split("\n\n")[1] == "▶ More: Storybook: https://www.youtube.com/playlist?list=PL1"
+    assert youtube.playlist_link(out, "PL2", "x") == out
+    assert youtube.playlist_link("Only one paragraph", "PL1", "M").endswith("list=PL1")

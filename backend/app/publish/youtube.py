@@ -407,6 +407,16 @@ def hide_old_copies(keep: dict[str, str], refresh_token: str = "", min_secs: int
     return hidden
 
 
+def playlist_link(description: str, playlist_id: str, label: str) -> str:
+    """The series playlist right under the first paragraph (made-for-kids videos get no end screens, cards or bell:
+    the description is where a grown-up finds the next episode). Adds nothing if a playlist link is already there."""
+    if not playlist_id or "list=" in (description or ""):
+        return description
+    line = f"▶ {label}: https://www.youtube.com/playlist?list={playlist_id}"
+    head, sep, rest = (description or "").partition("\n\n")
+    return f"{head}\n\n{line}{sep}{rest}" if sep else f"{head}\n\n{line}"
+
+
 def stuck_uploads(refresh_token: str = "", older_than_h: float = 6, recent: int = 50) -> list[dict]:
     """The channel's recent uploads YouTube never processed: a file it took in but then turned away (e.g. the
     daily upload limit) is left as a private 'Processing will begin shortly' stub that never finishes.

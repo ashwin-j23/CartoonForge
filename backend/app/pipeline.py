@@ -443,9 +443,14 @@ def publish(eid: str, force: bool = False) -> dict:
             lists = [(meta["playlist"], f"{meta['playlist']} — every episode in order.")] \
                 if meta.get("playlist") and ep.get("kind") != "short" else []
             lists.append(BINGE["short" if ep.get("kind") == "short" else "episode"])
+            linked = False
             for title, about in lists:
                 try:
-                    youtube.add_to_playlist(youtube.ensure_playlist(title, about, rt), res["id"], rt)
+                    pid = youtube.ensure_playlist(title, about, rt)
+                    youtube.add_to_playlist(pid, res["id"], rt)
+                    if not linked and ep.get("kind") != "short":      # the first list is the series: link it up top
+                        youtube.update_video(res["id"], rt, description=youtube.playlist_link(desc, pid, f"More: {title}"))
+                        linked = True
                 except Exception as e:  # noqa: BLE001
                     log(f"Playlist add failed ({title}): {e}", "warn", eid)
         if ep.get("kind", "episode") == "episode" and s.get("shorts_from_episodes", True):
