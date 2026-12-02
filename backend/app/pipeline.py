@@ -1070,6 +1070,13 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
                     log(f"Old copy of '{v['title'][:60]}' ({v['id']}) was {'scheduled to go public' if v['scheduled'] else v['was']} "
                         "next to the current episode; set to Private so the channel has it once", level="warn")
                 out["old_copies"] = [v["id"] for v in hid]
+                stuck = youtube.stuck_uploads(older_than_h=12)      # an upload YouTube never finished never goes public
+                for v in stuck:
+                    ours = v["id"] in keep
+                    log(f"'{v['title'][:60]}' ({v['id']}) is stuck on YouTube ('Processing will begin shortly' since "
+                        f"{v['uploaded'][:16]}): {'it will not go public; upload it again' if ours else 'an unfinished upload'}",
+                        level="error" if ours else "warn")
+                out["stuck_uploads"] = [v["id"] for v in stuck]
             except Exception as e:  # noqa: BLE001
                 out["old_copies"] = f"skipped: {str(e)[:120]}"
         try:                                       # every heartbeat: clean at 85%+, deep clean every 3 days
