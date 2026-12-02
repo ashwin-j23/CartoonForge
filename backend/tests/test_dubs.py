@@ -420,3 +420,13 @@ def test_a_second_tighter_shortening_round_runs_when_the_first_is_not_enough(mon
     dubs.render(ep, "hi", tmp_path / "p.mp4", tmp_path, lambda m: None)
     assert len(keeps) == 2 and all(0.45 <= k <= 0.85 for k in keeps[0]) and keeps[1][0] < keeps[0][0]
     assert set(rates) == {"+0%"}                            # dub voices not slowed like the English
+
+
+def test_dub_titles_saved_before_the_rename_use_the_new_brand(monkeypatch):
+    monkeypatch.setattr(dubs, "app_settings", lambda: {"channel_name": "Croakaboo"})
+    monkeypatch.setattr(dubs, "channel_name", lambda: "Croakaboo World")
+    ep = {"meta": {"localizations": {"es": {"title": "Hoppy y el amigo | Cuentos | Hoppy Hop Hop",
+                                             "description": "Suscríbete a Hoppy Hop Hop"}}}}
+    m = dubs.dub_meta(ep, "es")
+    assert "Hoppy Hop Hop" not in m["title"] and m["title"].endswith("Croakaboo")
+    assert "Croakaboo World" in m["description"] and "Hoppy Hop Hop" not in m["description"]

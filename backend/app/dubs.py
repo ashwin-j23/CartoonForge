@@ -145,8 +145,10 @@ def dub_meta(ep: dict, lang: str, script: dict | None = None) -> dict:
         raise RuntimeError(f"Title not translated into {languages.name(lang)} (AI busy)")
     native = languages.LANGS[lang][1]
     name = channel_name()
-    desc = re.sub(r"\S*youtube\.com/@\S+", "", loc.get("description") or "").replace("👉 \n", "\n").strip()
     main = app_settings().get("channel_name", "Croakaboo")
+    rebrand = lambda t: re.sub(r"Hoppy ?Hop ?Hop(?: World)?", main, t or "")   # noqa: E731  (translations saved before the rename)
+    loc = {**loc, "title": rebrand(loc["title"]), "description": rebrand(loc.get("description"))}
+    desc = re.sub(r"\S*youtube\.com/@\S+", "", loc.get("description") or "").replace("👉 \n", "\n").strip()
     if name != main:                                        # 'subscribe to …' means this channel, not the English one
         desc = re.sub(rf"{re.escape(main)}(?! World)", name, desc, count=1)
     if script and len(ep.get("timeline") or []) == len(script["segments"]):
