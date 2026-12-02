@@ -169,10 +169,12 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
             p = PITCH.get(sc["speaker"], 1.0) if lang == "en" or dub else 1.0
         a = _pitch(a, p)
         if room and len(a) / SR > room:
-            k = min(DUB_MAX_TEMPO, len(a) / SR / room)
+            need = len(a) / SR / room
+            k = min(DUB_MAX_TEMPO, need)
             a, p = _tempo(a, k), p * k
             if len(a) / SR > room + .25:
                 tight.append(sc["text"][:60])
+                over[sc["text"][:60]] = round(need, 2)      # how many times too long it was, before speeding up
         a = _fade(a)
         dur = len(a) / SR
         voice.add(a, at)
@@ -181,6 +183,7 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
         return dur, ws
 
     tight: list[str] = []
+    over: dict[str, float] = {}
     for si, seg in enumerate(script["segments"]):
         if si > 0:
             sfx.add(music.sfx("whoosh", si), t, 0.8)
@@ -337,7 +340,7 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
             mouth[f] = float(np.sqrt(np.mean(seg_ ** 2)))
     ref = float(np.percentile(mouth[mouth > 0.003], 90)) if np.any(mouth > 0.003) else 1.0
     mouth = np.clip(mouth / (ref or 1), 0, 1)
-    return {"tight": tight, "wav": str(out_wav), "duration": total, "scenes": scenes_tl, "segments": segs_tl, "mouth": mouth,
+    return {"tight": tight, "over": over, "wav": str(out_wav), "duration": total, "scenes": scenes_tl, "segments": segs_tl, "mouth": mouth,
             "jingle": jingle_len, "outro_start": regions[-1]["start"], "engines": sorted(engines),
             "song_regions": [{**r, "beat": music.bar_seconds("excited" if mood == "excited" else "playful", tempo) / 4}
                              for r in regions if r["kind"] == "song"]}

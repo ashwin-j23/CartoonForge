@@ -24,6 +24,7 @@ TOKEN = "YT_DUB_REFRESH_TOKEN"
 LEAD_DAYS = 3          # an approved episode is dubbed this many days before it goes live in English
 MAX_TRIES = 3
 LIMIT_PAUSE_H = 24     # YouTube's daily upload cap for the channel was hit: no dubbing until it resets
+SHORTEN_ROUNDS = 2     # tries at saying the too-long lines shorter before the dub counts as failed
 TIGHT_MAX = .12        # more lines than this that don't fit their time: the dub is not good enough to publish
 BACKLOG_LANGS = ("pt", "id", "hi", "es")   # by views 2-28 Nov: Brazil 3.1K, Indonesia 1.7K, India 0.9K, Mexico 0.4K
 BACKLOG_MIN_S = 2400   # a backlog episode needs a fresh 1080p picture (~20 min) + its dubs: start one only with this much time
@@ -96,6 +97,7 @@ def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[P
     var = ep.get("variant") or {}
     rs = {**s, "_pace": var.get("pace") or s.get("pace"), "_palette": palette_for(ep, s)}
     times = line_times(ep, work, rs)
+    rs["voice_rate"] = s.get("dub_voice_rate", "+0%")   # dub voices a touch brisker than the English (-4%): wordier languages fit
     secs = [[round(max(r[1] - r[0], .8), 1) for r in g] for g in times["lines"]]
     script = metamod.translate_script(ep["script"], lang, secs)
     gate = safety.check_episode({"script": script, "meta": {}})
@@ -107,17 +109,22 @@ def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[P
     if "espeak" in snd["engines"]:
         raise RuntimeError(f"No natural {languages.name(lang)} voice was available")
     n = sum(len(g["scenes"]) for g in script["segments"])
-    if len(snd["tight"]) > TIGHT_MAX * n:              # too many lines don't fit: say just those shorter, then voice again
-        tight = set(snd["tight"])
-        at = [(si, ci) for si, g in enumerate(script["segments"]) for ci, sc in enumerate(g["scenes"]) if sc["text"][:60] in tight]
+    for rnd in range(SHORTEN_ROUNDS):                   # too many lines don't fit: say just those shorter, voice again
+        if len(snd["tight"]) <= TIGHT_MAX * n:
+            break
+        over = snd.get("over") or {}
+        at = [(si, ci) for si, g in enumerate(script["segments"]) for ci, sc in enumerate(g["scenes"]) if sc["text"][:60] in over]
+        keep = [max(.45, min(.85, audio.DUB_MAX_TEMPO / over[script["segments"][si]["scenes"][ci]["text"][:60]] * (.9 - .1 * rnd)))
+                for si, ci in at]
         short = metamod.shorten_lines([script["segments"][si]["scenes"][ci]["text"] for si, ci in at],
-                                      [secs[si][ci] for si, ci in at], lang)
+                                      [secs[si][ci] for si, ci in at], lang, keep)
         for (si, ci), t in zip(at, short):
             script["segments"][si]["scenes"][ci]["text"] = t
         gate = safety.check_episode({"script": script, "meta": {}})
         if not gate["ok"]:
             raise ValueError("Safety gate blocked the shortened lines")
-        log(f"{languages.name(lang)} dub: {len(at)} lines were too long for the picture; said shorter, voicing again")
+        log(f"{languages.name(lang)} dub: {len(at)} lines were too long for the picture; said shorter (round {rnd + 1}), "
+            "voicing again")
         snd = audio.build(script, {**rs, "_dub": times}, wav, config.RENDER_FPS, log)
     if len(snd["tight"]) > TIGHT_MAX * n:
         raise RuntimeError(f"{len(snd['tight'])} of {n} dubbed lines are too long for the picture")

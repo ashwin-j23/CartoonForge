@@ -363,13 +363,13 @@ def test_lines_too_long_for_the_picture_are_said_shorter_before_the_dub_gives_up
     ep = {"script": _script(), "timeline": [{"start": 0, "lines": [[0, 1, 1.5, []]] * len(g["scenes"])} for g in _script()["segments"]]}
     monkeypatch.setattr(metamod, "translate_script", lambda sc, lg, secs: {**sc, "language": lg})
     asked = []
-    monkeypatch.setattr(metamod, "shorten_lines", lambda lines, secs, lg: asked.append(lines) or [t[:3] for t in lines])
+    monkeypatch.setattr(metamod, "shorten_lines", lambda lines, secs, lg, keep=None: asked.append(lines) or [t[:3] for t in lines])
     builds = []
 
     def build(script, rs, wav, fps, log):
         builds.append(1)
         long = [sc["text"][:60] for g in script["segments"] for sc in g["scenes"] if len(sc["text"]) > 3]
-        return {"engines": {"kokoro"}, "tight": long}
+        return {"engines": {"kokoro"}, "tight": long, "over": {t: 1.8 for t in long}}
     monkeypatch.setattr(audio, "build", build)
     monkeypatch.setattr(dubs.subprocess, "run", lambda *a, **k: None)
     out, script = dubs.render(ep, "id", tmp_path / "p.mp4", tmp_path, lambda m: None)
@@ -393,3 +393,30 @@ def test_youtube_api_quota_pauses_dubbing_until_it_resets_without_using_a_try(mo
     ed = dubs.make("e", "hi", tmp_path / "p.mp4", log=lambda m: None)
     assert ed["tries"] == 0 and ed["status"] == "planned"
     assert store["s"]["dub_paused_until"] == dubs.quota_reset()
+
+
+def test_a_second_tighter_shortening_round_runs_when_the_first_is_not_enough(monkeypatch, tmp_path):
+    from app.kids import meta as metamod
+    from app.render import audio
+    import app.pipeline as pl
+    monkeypatch.setattr(pl, "palette_for", lambda ep, s: "x")
+    monkeypatch.setattr(dubs, "app_settings", lambda: {})
+    ep = {"script": _script(), "timeline": [{"start": 0, "lines": [[0, 1, 1.5, []]] * len(g["scenes"])} for g in _script()["segments"]]}
+    monkeypatch.setattr(metamod, "translate_script", lambda sc, lg, secs: {**sc, "language": lg})
+    keeps = []
+
+    def shorten(lines, secs, lg, keep=None):
+        keeps.append(keep)
+        return [t[:max(3, len(t) // 2)] for t in lines]
+    monkeypatch.setattr(metamod, "shorten_lines", shorten)
+    rates = []
+
+    def build(script, rs, wav, fps, log):
+        rates.append(rs.get("voice_rate"))
+        long = [sc["text"][:60] for g in script["segments"] for sc in g["scenes"] if len(sc["text"]) > 3]
+        return {"engines": {"kokoro"}, "tight": long, "over": {t: 2.0 for t in long}}
+    monkeypatch.setattr(audio, "build", build)
+    monkeypatch.setattr(dubs.subprocess, "run", lambda *a, **k: None)
+    dubs.render(ep, "hi", tmp_path / "p.mp4", tmp_path, lambda m: None)
+    assert len(keeps) == 2 and all(0.45 <= k <= 0.85 for k in keeps[0]) and keeps[1][0] < keeps[0][0]
+    assert set(rates) == {"+0%"}                            # dub voices not slowed like the English

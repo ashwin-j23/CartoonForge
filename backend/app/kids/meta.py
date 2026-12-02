@@ -259,17 +259,21 @@ def translate_script(script: dict, lang: str, seconds: list[list[float]] | None 
     return out
 
 
-def shorten_lines(lines: list[str], seconds: list[float], lang: str) -> list[str]:
+def shorten_lines(lines: list[str], seconds: list[float], lang: str, keep: list[float] | None = None) -> list[str]:
     """Dub lines that ran longer than their time on screen, said again shorter (same meaning, same language).
+    keep: per line, the share of its current length it may keep (e.g. 0.7 = at most 70% of the characters).
     One call for all of them; a line the model drops or leaves longer keeps its old text."""
     if not lines:
         return []
+    keep = keep or [0.8] * len(lines)
+    items = [{"i": i, "text": t, "seconds": round(sec, 1), "max_chars": max(4, int(len(t) * k))}
+             for i, (t, sec, k) in enumerate(zip(lines, seconds, keep))]
     data, _ = complete_json(
         "You shorten dubbed lines of a children's cartoon so each can be said calmly in its time. Keep the meaning, "
-        "the characters' names and the language; drop filler words. JSON only.",
-        f"Language: {languages.name(lang)}.\nLINES (each too long for its SECONDS): "
-        f"{[{'i': i, 'text': t, 'seconds': round(sec, 1)} for i, (t, sec) in enumerate(zip(lines, seconds))]}\n"
-        "About 2.5 words per second at most. Return {\"lines\": [same count, same order]}",
+        "the characters' names and the language; drop filler words, use short everyday words, split nothing. "
+        "Every new line MUST be no longer than its max_chars. JSON only.",
+        f"Language: {languages.name(lang)}.\nLINES (each too long for its SECONDS): {items}\n"
+        "Return {\"lines\": [same count, same order]}",
         temperature=0.3, max_tokens=3000)
     new = (data.get("lines") if isinstance(data, dict) else data) or []
     if len(new) != len(lines):
