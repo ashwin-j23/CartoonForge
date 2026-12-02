@@ -289,7 +289,7 @@ def test_backlog_order_finishes_started_episodes_then_most_watched(monkeypatch):
     assert dubs._order(["es", "hi", "pt", "id"]) == ["pt", "id", "hi", "es"]
 
 
-def test_backlog_draws_one_picture_and_dubs_every_language_without_shorts(monkeypatch, tmp_path):
+def test_backlog_draws_one_picture_and_dubs_every_language_with_its_shorts(monkeypatch, tmp_path):
     from app import config
     from app.render import episode as epr
     monkeypatch.setattr(config, "WORK_DIR", tmp_path)
@@ -313,7 +313,7 @@ def test_backlog_draws_one_picture_and_dubs_every_language_without_shorts(monkey
     out = dubs.backlog(4000, lambda *a: None)
     assert len(drawn) == 1 and all(g["kind"] != "hello" for g in drawn[0]["segments"])      # greeting left out
     assert rates == ["-20%"]                                     # slower English timing leaves room for every language
-    assert [c[0] for c in calls] == ["pt", "id", "hi", "es"] and not any(c[1] for c in calls)
+    assert [c[0] for c in calls] == ["pt", "id", "hi", "es"] and all(c[1] for c in calls)   # Shorts keep 3 a day
     assert out == [f"top:{lg}:published" for lg in ("pt", "id", "hi", "es")]
     monkeypatch.setattr(dubs, "ai_room", lambda: 50)                                         # English keeps its AI share
     assert dubs.backlog(4000, lambda *a: None) == []
@@ -430,3 +430,34 @@ def test_dub_titles_saved_before_the_rename_use_the_new_brand(monkeypatch):
     m = dubs.dub_meta(ep, "es")
     assert "Hoppy Hop Hop" not in m["title"] and m["title"].endswith("Croakaboo")
     assert "Croakaboo World" in m["description"] and "Hoppy Hop Hop" not in m["description"]
+
+
+def test_dubbed_channel_days_under_three_videos_are_found_and_stored_shorts_count(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(dubs, "token", lambda: "tok")
+    monkeypatch.setattr(dubs, "app_settings", lambda: {"timezone": "UTC", "daily_min_videos": 3})
+    now = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
+    at = lambda d, h: (now + timedelta(days=d)).replace(hour=h).isoformat()   # noqa: E731
+    rows = [{"editions": {
+        "es": {"status": "published", "publish_at": at(0, 13), "short": {"status": "published", "publish_at": at(0, 15)}},
+        "hi": {"status": "published", "publish_at": at(0, 17), "short": {"status": "planned", "video_url": "s.mp4"}},
+        "pt": {"status": "published", "publish_at": at(1, 13)},
+        "id": {"status": "published", "publish_at": at(2, 13), "short": {"status": "published", "publish_at": at(2, 15)}}}}]
+    thin = dubs.short_days(rows, days=3)
+    # today has 3; tomorrow 1 + the stored Short = 2 (short); the day after has 2
+    assert [n for _, n in thin] == [1, 2]
+
+
+def test_a_thin_dubbed_channel_runs_the_backlog_even_with_dubs_due(monkeypatch):
+    monkeypatch.setattr(dubs, "app_settings", lambda: {})
+    monkeypatch.setattr(dubs, "clear_stuck", lambda log: [])
+    monkeypatch.setattr(dubs, "paused", lambda: False)
+    monkeypatch.setattr(dubs, "due", lambda: [("e", "hi")])
+    monkeypatch.setattr(dubs, "make", lambda *a, **k: {"status": "planned"})
+    monkeypatch.setattr(dubs, "upload_shorts", lambda *a: [])
+    monkeypatch.setattr(dubs, "short_days", lambda: [("2026-12-06", 2)])
+    ran = []
+    monkeypatch.setattr(dubs, "backlog", lambda b, log: ran.append(1) or ["x:pt:published"])
+    import app.pipeline as pl
+    monkeypatch.setattr(pl, "log", lambda *a, **k: None)
+    assert "x:pt:published" in dubs.run(3600) and ran

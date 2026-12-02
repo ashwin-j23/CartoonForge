@@ -407,7 +407,8 @@ def backlog(budget_s: float, log=print) -> list[str]:
         for lg in _order(wanted(ep, s)):
             if paused() or time.time() - t0 > budget_s - 420:
                 break
-            ed = make(ep["id"], lg, r["video"], log=lambda m, e=ep["id"]: log(m, e), base=base, short=False)
+            ed = make(ep["id"], lg, r["video"], log=lambda m, e=ep["id"]: log(m, e), base=base,
+                      short=bool(app_settings().get("backlog_shorts", True)))
             done.append(f"{ep['id']}:{lg}:{ed['status']}")
     except Exception as e:  # noqa: BLE001
         log(f"Dub backlog: '{ep['id']}' not drawn again: {str(e)[:200]}", ep["id"])
@@ -434,9 +435,47 @@ def run(budget_s: float = 3600) -> list[str]:
         done.append(f"{eid}:{lang}:{ed['status']}")
     if time.time() - t0 < budget_s and not paused():
         done += upload_shorts(budget_s - (time.time() - t0), lambda m: log(m))
-    if time.time() - t0 < budget_s and not paused() and not due():
+    thin = short_days()
+    for day, n in thin:
+        log(f"Dubbed channel: {day} has only {n} of {int(app_settings().get('daily_min_videos', 3))} videos so far; "
+            "dubbing older episodes to fill it", level="warn")
+    if time.time() - t0 < budget_s and not paused() and (thin or not due()):
         done += backlog(budget_s - (time.time() - t0), lambda m, e=None: log(m, ep=e))
     return done
+
+
+def short_days(rows: list[dict] | None = None, days: int = 3) -> list[tuple[str, int]]:
+    """Days (today and the next ones, channel time) when the dubbed channel has fewer than `daily_min_videos` (3)
+    dubs and Shorts going live. A Short already cut but not yet uploaded counts: it is given a slot on upload."""
+    s = app_settings()
+    want = int(s.get("daily_min_videos", 3))
+    if not token() or not want:
+        return []
+    tz = ZoneInfo(s.get("timezone") or "UTC")
+    rows = rows if rows is not None else get_db().query("episodes", in_={"status": ["approved", "published"]}, limit=500, light=True)
+    count: dict = {}
+    waiting = 0
+    for e in rows:
+        for ed in (e.get("editions") or {}).values():
+            if not isinstance(ed, dict):
+                continue
+            for x in (ed, ed.get("short") or {}):
+                w = _parse(x.get("publish_at")) if x.get("status") == "published" else None
+                if w:
+                    count[w.astimezone(tz).date()] = count.get(w.astimezone(tz).date(), 0) + 1
+                elif x is not ed and x.get("status") == "planned" and x.get("video_url"):
+                    waiting += 1
+    out = []
+    today = datetime.now(tz).date()
+    for d in range(days):
+        day = today + timedelta(days=d)
+        n = count.get(day, 0)
+        if n < want:
+            fill = min(waiting, want - n)                    # stored Shorts take the first free slots
+            waiting -= fill
+            if n + fill < want:
+                out.append((day.isoformat(), n))
+    return out
 
 
 _STATUS = {"published": "published", "rendering": "rendering", "failed": "failed", "planned": "scripted"}
