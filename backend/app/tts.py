@@ -443,6 +443,9 @@ def _kokoro_tts(text, voice, rate, mood):
     return audio, None
 
 
+EDGE_TRIES = 5          # with 2, 4, 8, 12 s waits: rides out the service's short refusals
+
+
 def _edge_tts(text, voice, rate, mood):
     import edge_tts
 
@@ -461,15 +464,16 @@ def _edge_tts(text, voice, rate, mood):
                 words.append({"w": ch["text"], "s": s, "e": s + ch["duration"] / 1e7})
         return bytes(audio), words
 
-    for attempt in range(3):                       # the free service drops a connection now and then: try again
-        try:
+    audio, words = b"", []
+    for attempt in range(EDGE_TRIES):              # the free service drops or refuses a request now and then
+        try:                                       # ("No audio was received"), most often from cloud runners
             audio, words = asyncio.run(run())
             if audio:
                 break
         except Exception:  # noqa: BLE001
-            if attempt == 2:
+            if attempt == EDGE_TRIES - 1:
                 raise
-        time.sleep(1.5 * (attempt + 1))
+        time.sleep(min(12.0, 2.0 * 2 ** attempt))
     if not audio:
         raise RuntimeError("edge-tts returned no audio")
     return decode_bytes(audio, ".mp3"), words
@@ -729,6 +733,8 @@ def synth(text: str, voice: str, rate: str = "+0%", mood: str = "energetic",
 
     avoid: engines to skip (Audio QA uses this to force a re-record on another engine)."""
     avoid = avoid or set()
+    if not re.search(r"\w", text or ""):             # only dots, '?' or emoji: nothing to say, a short pause instead
+        return np.zeros(int(SR * 0.4), np.float32), [], "silence"
     info = voice_info(voice)
     forced = os.getenv("TTS_ENGINE")  # e.g. TTS_ENGINE=espeak for tests
     chain: list[tuple[str, str]] = []

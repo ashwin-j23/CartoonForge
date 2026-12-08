@@ -58,6 +58,14 @@ def keep_picture(ep: dict) -> bool:
     return bool(at and datetime.now(timezone.utc) - at < timedelta(days=10))
 
 
+
+class VoiceBusy(RuntimeError):
+    """The online voice service refused some lines (the robot voice was used): try again in a later run."""
+
+
+VOICE_WAITS = 3        # runs a dub may wait for the voice service before it counts as a failed try
+
+
 def _parse(v) -> datetime | None:
     try:
         d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
@@ -107,7 +115,7 @@ def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[P
     wav = work / f"{lang}.wav"
     snd = audio.build(script, {**rs, "_dub": times}, wav, config.RENDER_FPS, log)
     if "espeak" in snd["engines"]:
-        raise RuntimeError(f"No natural {languages.name(lang)} voice was available")
+        raise VoiceBusy(f"No natural {languages.name(lang)} voice was available")
     n = sum(len(g["scenes"]) for g in script["segments"])
     for rnd in range(SHORTEN_ROUNDS):                   # too many lines don't fit: say just those shorter, voice again
         if len(snd["tight"]) <= TIGHT_MAX * n:
@@ -239,6 +247,7 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict
                              (ep.get("meta") or {}).get("category_id", "27"), made_for_kids=True,
                              synthetic=bool(app_settings().get("ai_disclosure")), publish_at=when.replace("+00:00", "Z"))
         ed = _save(eid, lang, {"status": "published", "youtube": res, "publish_at": when, "published_at": when, "error": None,
+                               "voice_waits": 0,
                                "title": meta["title"]})
         log(f"{languages.name(lang)} dub uploaded to the dubbed channel, public at {when}: {res['url']}")
         try:
@@ -258,6 +267,14 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict
             log(f"{languages.name(lang)} dub waits: YouTube's daily upload limit for the dubbed channel was reached; "
                 f"dubbing resumes in {LIMIT_PAUSE_H} h")
             return _save(eid, lang, {"status": "planned", "tries": tries - 1, "error": "Waiting: the dubbed channel's daily upload limit"})
+        if isinstance(e, VoiceBusy):
+            ed0 = (get_db().get("episodes", eid).get("editions") or {}).get(lang) or {}
+            waits = int(ed0.get("voice_waits") or 0) + 1
+            if waits <= VOICE_WAITS:
+                log(f"{languages.name(lang)} dub waits: the online voice service refused some lines; "
+                    f"tried again in the next run ({waits} of {VOICE_WAITS})")
+                return _save(eid, lang, {"status": "planned", "tries": tries - 1, "voice_waits": waits,
+                                         "error": "Waiting: the voice service was busy"})
         from .llm.router import LLMBusy
         if isinstance(e, LLMBusy) or "Daily AI call budget" in str(e) or "rate-limited" in str(e):
             log(f"{languages.name(lang)} dub waits: the AI translator is busy or today's AI budget is used; it is tried again later")

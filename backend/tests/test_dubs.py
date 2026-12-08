@@ -461,3 +461,50 @@ def test_a_thin_dubbed_channel_runs_the_backlog_even_with_dubs_due(monkeypatch):
     import app.pipeline as pl
     monkeypatch.setattr(pl, "log", lambda *a, **k: None)
     assert "x:pt:published" in dubs.run(3600) and ran
+
+
+def test_voice_service_refusals_wait_for_a_later_run_without_using_a_try(monkeypatch, tmp_path):
+    from app import config
+    store = {"e": {"id": "e", "editions": {"id": {"status": "planned", "tries": 0}}}, "s": {}}
+
+    class DB:
+        def get(self, t, i): return store[i]
+        def update(self, t, i, p): store[i] = {**store[i], **p}
+        def get_setting(self, k, d=None): return store["s"].get(k, d)
+        def set_setting(self, k, v): store["s"][k] = v
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path)
+    monkeypatch.setattr(dubs, "get_db", lambda: DB())
+    monkeypatch.setattr(dubs, "token", lambda: "tok")
+    monkeypatch.setattr(dubs, "_height", lambda p: 1080)
+    monkeypatch.setattr(dubs, "render", lambda *a, **k: (_ for _ in ()).throw(dubs.VoiceBusy("No natural Indonesian voice was available")))
+    for n in range(1, dubs.VOICE_WAITS + 1):
+        ed = dubs.make("e", "id", tmp_path / "p.mp4", log=lambda m: None)
+        assert ed["tries"] == 0 and ed["status"] == "planned" and ed["voice_waits"] == n and ed["error"].startswith("Waiting")
+    ed = dubs.make("e", "id", tmp_path / "p.mp4", log=lambda m: None)      # it keeps failing: now it counts
+    assert ed["tries"] == 1 and "voice" in ed["error"]
+
+
+def test_a_line_with_nothing_to_say_is_a_short_pause_not_the_robot_voice(monkeypatch):
+    from app import tts
+    monkeypatch.setattr(tts, "_espeak_tts", lambda *a, **k: (_ for _ in ()).throw(AssertionError("robot voice used")))
+    for t in ("...", "?", "🍇 …"):
+        a, words, eng = tts.synth(t, "edge:id-ID-GadisNeural")
+        assert eng == "silence" and 0 < len(a) / tts.SR < 1 and words == []
+
+
+def test_edge_voice_keeps_trying_through_short_refusals(monkeypatch):
+    from app import tts
+    import types, sys
+    calls = []
+
+    class Com:
+        def __init__(self, *a, **k): calls.append(1)
+        async def stream(self):
+            if len(calls) < 4:
+                raise RuntimeError("No audio was received. Please verify that your parameters are correct.")
+            yield {"type": "audio", "data": b"x"}
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=Com))
+    monkeypatch.setattr(tts.time, "sleep", lambda s: None)
+    monkeypatch.setattr(tts, "decode_bytes", lambda b, suf: b)
+    audio, words = tts._edge_tts("Halo!", "id-ID-GadisNeural", "+0%", "playful")
+    assert audio == b"x" and len(calls) == 4

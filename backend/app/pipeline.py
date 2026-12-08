@@ -731,8 +731,9 @@ def daily_minimum(days: int = 3, budget_s: float = 1800) -> list[str]:
     tz = ZoneInfo(s.get("timezone") or "UTC")
     db = get_db()
     t0, made = time.time(), []
+    first = (datetime.now(tz) + timedelta(hours=1)).date()   # in a day's last hour a new Short can only go tomorrow
     for d in range(days):
-        day = (datetime.now(tz) + timedelta(days=d)).date()
+        day = first + timedelta(days=d)
         rows = db.query("episodes", in_={"status": ["approved", "publishing", "published"]}, limit=500, light=True)
 
         def on_day(e):
