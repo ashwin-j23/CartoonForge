@@ -97,6 +97,20 @@ VOICES = [
     _v("gemini:Kore", "Kore — firm female", "f", note="key"),
     _v("gemini:Aoede", "Aoede — breezy female", "f", note="key"),
     _v("gemini:Leda", "Leda — youthful female", "f", note="key"),
+    _v("gemini:Sulafat", "Sulafat — warm female", "f", note="key"),
+    _v("gemini:Laomedeia", "Laomedeia — upbeat female", "f", note="key"),
+    _v("gemini:Autonoe", "Autonoe — bright female", "f", note="key"),
+    _v("gemini:Gacrux", "Gacrux — mature female", "f", note="key"),
+    _v("gemini:Despina", "Despina — smooth female", "f", note="key"),
+    _v("gemini:Callirrhoe", "Callirrhoe — easy-going female", "f", note="key"),
+    _v("gemini:Vindemiatrix", "Vindemiatrix — gentle female", "f", note="key"),
+    _v("gemini:Umbriel", "Umbriel — easy-going male", "m", note="key"),
+    _v("gemini:Sadachbia", "Sadachbia — lively male", "m", note="key"),
+    _v("gemini:Achird", "Achird — friendly male", "m", note="key"),
+    _v("gemini:Iapetus", "Iapetus — clear male", "m", note="key"),
+    _v("gemini:Orus", "Orus — firm male", "m", note="key"),
+    _v("gemini:Algenib", "Algenib — gravelly male", "m", note="key"),
+    _v("gemini:Schedar", "Schedar — even male", "m", note="key"),
     # VoxCPM2 — open model, you host it on a GPU (set VOXCPM_URL). Voice designed from a description.
     _v("voxcpm:warm-male", "Warm male (designed)", "m", note="server"),
     _v("voxcpm:bright-female", "Bright female (designed)", "f", note="server"),
@@ -527,23 +541,56 @@ def _openai_tts(text, voice, rate, mood):
     return decode_bytes(r.content, ".mp3"), None
 
 
-def _gemini_tts(text, voice, rate, mood):
+class GeminiQuota(RuntimeError):
+    """Gemini voices are out of quota (free tier or the day's limit): stop asking for a while."""
+
+
+_gem = {"off_until": 0.0, "why": ""}
+
+
+def gemini_ready() -> bool:
+    return bool(_secret("GEMINI_API_KEY")) and time.time() >= _gem["off_until"]
+
+
+def _gemini_tts(text, voice, rate, mood, persona: str = ""):
+    """Gemini 2.5 Flash TTS. It said every word exactly in our 13 Dec test; the 3.8 model read its style note
+    aloud and changed words, so 2.5 stays the default (GEMINI_TTS_MODEL to change it)."""
     key = _secret("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("no GEMINI_API_KEY")
+    if time.time() < _gem["off_until"]:
+        raise GeminiQuota(_gem["why"] or "Gemini voices paused")
     model = os.getenv("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
-    style = DELIVERY.get(mood, DELIVERY["energetic"])
-    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                   params={"key": key}, timeout=120,
-                   json={"contents": [{"parts": [{"text": f"Read aloud in this style: {style}\n\n{text}"}]}],
-                         "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
-                             "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}})
-    if r.status_code >= 400:
-        raise RuntimeError(f"Gemini TTS {r.status_code}: {r.text[:160]}")
-    part = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
-    pcm = base64.b64decode(part["data"])
-    audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-    return resample(audio, 24000), None
+    style = DELIVERY.get(mood, DELIVERY["energetic"]) + (f" Character: {persona}." if persona else "")
+    body = {"contents": [{"parts": [{"text": f"Read aloud in this style: {style}\n\n{text}"}]}],
+            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
+                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
+    for attempt in range(4):
+        r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                       params={"key": key}, timeout=120, json=body)
+        if r.status_code == 429:
+            msg = r.text
+            if "PerDay" in msg or "free_tier" in msg.lower() or "limit: 0" in msg:
+                _gem.update(off_until=time.time() + 3600, why=f"Gemini voices out of quota: {msg[:160]}")
+                raise GeminiQuota(_gem["why"])
+            m = re.search(r'"retryDelay":\s*"(\d+)', msg)
+            time.sleep(min(30, int(m.group(1)) if m else 5 * (attempt + 1)))
+            continue
+        if r.status_code >= 500 and attempt < 3:
+            time.sleep(3 * (attempt + 1))
+            continue
+        if r.status_code >= 400:
+            raise RuntimeError(f"Gemini TTS {r.status_code}: {r.text[:160]}")
+        try:
+            part = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+        except (KeyError, IndexError) as e:
+            raise RuntimeError(f"Gemini TTS returned no audio ({e})") from e
+        raw = base64.b64decode(part["data"])
+        if raw[:4] == b"RIFF":                          # newer models send a WAV file, older ones raw 24 kHz PCM
+            return decode_bytes(raw, ".wav"), None
+        audio = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        return resample(audio, 24000), None
+    raise RuntimeError("Gemini TTS busy (429) after 4 tries")
 
 
 # ---- eSpeak NG (offline, last resort)

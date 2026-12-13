@@ -88,7 +88,7 @@ def line_times(ep: dict, work: Path, rs: dict) -> dict:
         raise ValueError("The script changed after the render: render the episode again before dubbing it")
     if all(len(g.get("lines") or []) == len(seg["scenes"]) for g, seg in zip(tl, script["segments"])):
         return {"segs": [g["start"] for g in tl], "lines": [g["lines"] for g in tl]}
-    snd = audio.build(script, rs, work / "en.wav", config.RENDER_FPS, lambda m: None)
+    snd = audio.build(script, {**rs, "human_voices": False}, work / "en.wav", config.RENDER_FPS, lambda m: None)
     lines = []
     for g, h in zip(tl, snd["segments"]):
         k = (g["end"] - g["start"]) / max(.1, h["end"] - h["start"])
@@ -267,6 +267,11 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict
             log(f"{languages.name(lang)} dub waits: YouTube's daily upload limit for the dubbed channel was reached; "
                 f"dubbing resumes in {LIMIT_PAUSE_H} h")
             return _save(eid, lang, {"status": "planned", "tries": tries - 1, "error": "Waiting: the dubbed channel's daily upload limit"})
+        if "token refresh failed" in str(e) or "invalid_grant" in str(e):     # the channel's sign-in, not this dub
+            log(f"{languages.name(lang)} dub waits: the dubbed channel's YouTube sign-in expired; reconnect it on the "
+                "Channel page and the dub goes up in the next run")
+            return _save(eid, lang, {"status": "planned", "tries": tries - 1,
+                                     "error": "Waiting: reconnect the dubbed channel (YouTube sign-in expired)"})
         if isinstance(e, VoiceBusy):
             ed0 = (get_db().get("episodes", eid).get("editions") or {}).get(lang) or {}
             waits = int(ed0.get("voice_waits") or 0) + 1
@@ -413,7 +418,7 @@ def backlog(budget_s: float, log=print) -> list[str]:
           "_style": "classic", "_animation": "code", "_palette": ep.get("rendered_palette") or palette_for(ep, s),
           # the English voice only sets the picture's timing here (it is replaced): slower English = room for languages
           # that need more syllables (Indonesian, Hindi), so no line has to be rushed or cut
-          "voice_rate": s.get("dub_picture_rate", "-20%")}
+          "voice_rate": s.get("dub_picture_rate", "-20%"), "human_voices": False}
     work = config.WORK_DIR / f"dubpic-{ep['id']}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)

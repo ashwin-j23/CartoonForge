@@ -31,6 +31,9 @@ STYLES: dict[str, dict] = {
                       "shadows. Slower to render: ~1-2 s a frame on CPU, much faster on an NVIDIA GPU."},
     "classic": {"label": "Classic cartoon", "bands": ALL, "stepped": False,
                 "note": "Soft 3D-shaded picture-book cartoon (the channel's signature look)."},
+    "storybook": {"label": "Storybook (hand-made)", "bands": ALL, "stepped": False,
+                  "note": "The classic characters on watercolour-washed sets and soft paper grain, like a painted "
+                          "picture book. Same cost as classic (all textures are cached)."},
     "paper": {"label": "Paper cutout", "bands": ALL, "stepped": True,
               "note": "Cut-paper characters with white edges and drop shadows on layered paper. Crafty, calm, very kid-friendly."},
     "comic": {"label": "Comic art", "bands": ["preschool", "early", "big"], "stepped": False,
@@ -129,11 +132,48 @@ def _cel(img: Image.Image) -> Image.Image:
     return out
 
 
+def _watercolour(img: Image.Image) -> Image.Image:
+    """A flat vector set painted by hand: softened shapes, uneven pigment, darker paint pooled at the edges of each
+    colour, a pencil line where colours meet, warm paper showing through."""
+    w, h = img.size
+    base = ImageEnhance.Color(img.convert("RGB")).enhance(1.04)
+    soft = base.filter(ImageFilter.GaussianBlur(max(1, h // 700)))
+    lum = soft.convert("L")
+    edges = lum.filter(ImageFilter.FIND_EDGES)
+    pool = edges.filter(ImageFilter.GaussianBlur(max(2, h // 220))).point(lambda v: 255 - min(45, v * 2))
+    out = ImageChops.multiply(soft, Image.merge("RGB", (pool, pool, pool)))
+    pencil = edges.point(lambda v: 255 - min(95, v * 2)).filter(ImageFilter.GaussianBlur(.6))
+    pencil = ImageChops.lighter(pencil, _noise(w, h, 17, 1).point(lambda v: 185 + v // 4))   # broken, grainy line
+    out = ImageChops.multiply(out, Image.merge("RGB", (pencil, pencil, pencil)))
+    blots = _noise(w, h, 23, max(8, h // 18)).filter(ImageFilter.GaussianBlur(max(4, h // 60)))
+    blots = ImageOps.autocontrast(blots).point(lambda v: 228 + v * 27 // 255)                  # uneven wash
+    out = ImageChops.multiply(out, Image.merge("RGB", (blots, blots, blots)))
+    out = ImageChops.multiply(out, _paper(w, h))
+    warm = Image.new("RGB", (w, h), (255, 247, 232))
+    out = Image.blend(out, ImageChops.multiply(out, warm), .4)
+    return ImageEnhance.Brightness(out).enhance(1.07)
+
+
+@lru_cache(maxsize=4)
+def _paper(w: int, h: int) -> Image.Image:
+    """Cold-press paper: fine tooth plus faint long fibres."""
+    tooth = _noise(w, h, 31, 1).point(lambda v: 238 + v // 15)
+    fibre = _noise(w, h, 37, 3).filter(ImageFilter.GaussianBlur(1)).point(lambda v: 245 + v // 25)
+    g = ImageChops.multiply(tooth, fibre)
+    return Image.merge("RGB", (g, g, g.point(lambda v: max(0, v - 6))))
+
+
 # ---------------------------------------------------------------- per-asset effects (cached by callers)
 def sprite_fx(img: Image.Image, style: str) -> Image.Image:
     if style in ("classic", "pixel", "risograph", "ps2") or img.width < 12:
         return img
     h = img.height
+    if style == "storybook":                            # crayon tooth: the flat fills pick up paper grain
+        tex = _noise(img.width, img.height, 5, 2).point(lambda v: 236 + v // 13)
+        rgb = ImageChops.multiply(img.convert("RGB"), Image.merge("RGB", (tex, tex, tex)))
+        res = rgb.convert("RGBA")
+        res.putalpha(img.getchannel("A"))
+        return res
     if style == "comic":
         out = _alpha_outline(img, max(2, h // 70), (20, 15, 30))
         tone = _halftone(out.width, out.height, max(5, h // 45))
@@ -172,6 +212,8 @@ def bg_fx(img: Image.Image, style: str) -> Image.Image:
     if style in ("classic", "pixel", "risograph"):
         return img
     w, h = img.size
+    if style == "storybook":
+        return _watercolour(img)
     if style == "comic":
         edges = img.convert("L").filter(ImageFilter.FIND_EDGES).point(lambda v: 0 if v > 40 else 255)
         tone = _halftone(w, h, max(6, h // 90))
@@ -197,10 +239,17 @@ def _tilt_mask(w: int, h: int) -> Image.Image:
     return g.point(lambda v: int(min(255, max(0, abs(v - 150) - 45) * 2.6)))
 
 
+@lru_cache(maxsize=4)
+def _paper_light(w: int, h: int) -> Image.Image:
+    return _paper(w, h).point(lambda v: 222 + v * 33 // 255)
+
+
 PIXEL_PALETTE = None
 
 
 def frame_fx(f: Image.Image, style: str, t: float) -> Image.Image:
+    if style == "storybook":                            # one paper sheet over everything (cards, text, characters)
+        return ImageChops.multiply(f.convert("RGB"), _paper_light(f.width, f.height))
     if style in ("classic", "comic", "paper"):
         if style == "paper":                            # film grain for the stop-motion feel
             g = _noise(f.width // 2, f.height // 2, int(t * 12) % 4, 1).resize(f.size, Image.NEAREST)

@@ -23,7 +23,7 @@ ARMS = {
     "minutes": [6, 7, 8],                              # short episodes finish; the 7.5-min one won
     "thumb": ["face", "object", "duo"],
     "title": ["search", "character", "question"],
-    "style": ["classic", "paper", "comic", "pixel", "anime", "ps2", "risograph"],
+    "style": ["classic", "storybook", "paper", "comic", "pixel", "anime", "ps2", "risograph"],
 }
 PRIOR_N = 2.0
 

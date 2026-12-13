@@ -120,6 +120,55 @@ def voice_chain(v: np.ndarray) -> np.ndarray:
         return v
 
 
+def line_mood(seg_kind: str, line_kind: str, mood: str) -> str:
+    """How a line is acted: the same rule for the human-voice prefetch and the timeline below."""
+    if line_kind == "sing" and seg_kind in ("song", "hello"):
+        return "playful"
+    if mood == "bedtime" or seg_kind == "calm":
+        return "bedtime"
+    return "story" if seg_kind == "story" else "excited" if seg_kind == "movement" else "playful"
+
+
+def human_lines(script: dict, guests: dict, mood: str, log=print, workers: int = 4) -> dict:
+    """Voice every English line with a human (Gemini) voice before the timeline is built, 4 at a time.
+
+    Returns {(speaker, text, line mood): audio}. A character keeps one voice for the whole episode: if any of
+    its lines fails (quota, network), all its lines go back to its usual Kokoro voice."""
+    from concurrent.futures import ThreadPoolExecutor
+    if not tts.gemini_ready():
+        return {}
+    who: dict[str, tuple[str, str] | None] = {}
+    jobs: dict[tuple, tuple[str, str]] = {}
+    for seg in script["segments"]:
+        for sc in seg["scenes"]:
+            sp = sc.get("speaker", "")
+            if sp not in who:
+                who[sp] = cast.human_voice(sp, guests)
+            if who[sp] and re.search(r"\w", sc.get("text", "")):
+                jobs[(sp, sc["text"], line_mood(seg["kind"], sc.get("kind", ""), mood))] = who[sp]
+
+    def one(item):
+        (sp, text, vm), (vid, note) = item
+        try:
+            a, _ = tts._gemini_tts(text, vid.split(":", 1)[1], "+0%", vm, persona=note)
+            return item[0], a, ""
+        except Exception as e:  # noqa: BLE001
+            return item[0], None, str(e)[:160]
+
+    out, failed, why = {}, set(), ""
+    with ThreadPoolExecutor(workers) as ex:
+        for key, a, err in ex.map(one, jobs.items()):
+            if a is None or len(a) < SR * 0.2:
+                failed.add(key[0])
+                why = why or err
+            else:
+                out[key] = a
+    out = {k: v for k, v in out.items() if k[0] not in failed}
+    log(f"Human voices: {len(out)}/{len(jobs)} lines" + (f"; kept the usual voice for {sorted(failed)} ({why})"
+                                                         if failed else ""))
+    return out
+
+
 def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> dict:
     lang = script.get("language", "en")
     b = psychology.band(script["age_band"])
@@ -157,13 +206,21 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
     # Dubbing (dubs.py): the picture already exists, so every line starts where the original started and is fitted
     # into the original's time: {"segs": [start...], "lines": [[[start, voice_end, hold_end], ...] per segment]}
     dub = settings.get("_dub")
+    # Human voices (Settings: human_voices): English episodes only. Dubs keep their own language voices.
+    human = human_lines(script, guests, mood, log) if (settings.get("human_voices") and lang == "en" and not dub) else {}
 
     def speak(sc: dict, at: float, voice_mood: str, room: float | None = None) -> tuple[float, list[dict]]:
-        vid = cast.voice_for(sc["speaker"], overrides, lang, guests)
-        a, words, eng = tts.synth(sc["text"], vid, rate, voice_mood)
+        pre = human.get((sc["speaker"], sc["text"], voice_mood))
+        if pre is not None:
+            a, words, eng = pre, tts.align_words(sc["text"], pre), "gemini"
+        else:
+            vid = cast.voice_for(sc["speaker"], overrides, lang, guests)
+            a, words, eng = tts.synth(sc["text"], vid, rate, voice_mood)
         engines.add(eng)
         a, off = tts.trim_silence(a)
-        if sc["speaker"] in guests and sc["speaker"] not in cast.CAST:
+        if pre is not None:
+            p = 1.0                                # a real-sounding voice is never pitch-shifted (it sounds sped up)
+        elif sc["speaker"] in guests and sc["speaker"] not in cast.CAST:
             p = cast.guest_profile(guests[sc["speaker"]])[1]
         else:
             p = PITCH.get(sc["speaker"], 1.0) if lang == "en" or dub else 1.0
@@ -192,8 +249,7 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
         seg_start = t
         seg_mood = {"song": mood, "calm": "calm", "movement": "excited", "goodbye": "calm" if mood != "bedtime" else "bedtime"}.get(
             seg["kind"], mood)
-        voice_mood = "bedtime" if mood == "bedtime" or seg["kind"] == "calm" else (
-            "story" if seg["kind"] == "story" else "excited" if seg["kind"] == "movement" else "playful")
+        voice_mood = line_mood(seg["kind"], "", mood)
         song_start = tease_start = tease_end = None
         bar = music.bar_seconds("bedtime" if mood == "bedtime" else ("excited" if mood == "excited" else "playful"), tempo)
         for ci, sc in enumerate(seg["scenes"]):
@@ -210,7 +266,7 @@ def build(script: dict, settings: dict, out_wav: Path, fps: int, log=print) -> d
                 t = tease_start + math.ceil((t - tease_start) / (bar / 2) - 1e-6) * bar / 2
             if sc.get("kind") == "answer":
                 sfx.add(music.sfx("chime"), t - 0.15, 0.7)
-            vm = "playful" if sing or tease else voice_mood
+            vm = line_mood(seg["kind"], sc.get("kind", ""), mood)
             if dub:
                 row = dub["lines"][si][ci]
                 t, vend, hold0 = row[:3]

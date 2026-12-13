@@ -15,6 +15,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Hop to it, friends!",
         "colors": {"body": (60, 196, 160), "accent": (255, 140, 50), "belly": (232, 250, 205)},
         "voice": "kokoro:am_puck*0.5+am_liam*0.5", "gender": "m",
+        "human_voice": "gemini:Puck", "direction": "Hoppy, a brave, bouncy little frog who is the hero and always asks the child to help",
     },
     "sunny": {
         "name": "Sunny", "species": "sun", "role": "host",
@@ -23,6 +24,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Hello, hello, little sprouts!",
         "colors": {"body": (255, 205, 60), "accent": (255, 150, 40), "cheek": (255, 130, 110)},
         "voice": "kokoro:af_heart*0.5+af_sky*0.5", "gender": "f",
+        "human_voice": "gemini:Sulafat", "direction": "Sunny, the warm, smiling sun who hosts the show",
     },
     "pip": {
         "name": "Pip", "species": "penguin", "role": "learner",
@@ -31,6 +33,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Ooh! Why is that?",
         "colors": {"body": (70, 140, 230), "accent": (255, 160, 40), "belly": (250, 250, 255)},
         "voice": "kokoro:am_puck*0.7+am_echo*0.3", "gender": "m",
+        "human_voice": "gemini:Sadachbia", "direction": "Pip, a small curious penguin chick who asks lots of questions",
     },
     "mimi": {
         "name": "Mimi", "species": "bunny", "role": "helper",
@@ -39,6 +42,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Let's sing it together!",
         "colors": {"body": (255, 170, 200), "accent": (255, 225, 90), "belly": (255, 235, 242)},
         "voice": "kokoro:af_sky", "gender": "f",
+        "human_voice": "gemini:Laomedeia", "direction": "Mimi, a kind, musical bunny",
     },
     "bo": {
         "name": "Bo", "species": "dinosaur", "role": "gentle giant",
@@ -47,6 +51,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Oopsie-daisy!",
         "colors": {"body": (110, 200, 110), "accent": (250, 210, 80), "belly": (215, 245, 190)},
         "voice": "kokoro:bm_lewis", "gender": "m",
+        "human_voice": "gemini:Umbriel", "direction": "Bo, a big, gentle, slightly clumsy dinosaur with big feelings",
     },
     "zuzu": {
         "name": "Zuzu", "species": "fox", "role": "explorer",
@@ -55,6 +60,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Pack your bags, let's go!",
         "colors": {"body": (250, 140, 60), "accent": (90, 170, 220), "belly": (255, 245, 230)},
         "voice": "kokoro:af_nova", "gender": "f",
+        "human_voice": "gemini:Autonoe", "direction": "Zuzu, an adventurous fox explorer",
     },
     "nana": {
         "name": "Nana Owl", "species": "owl", "role": "storyteller",
@@ -63,6 +69,7 @@ CAST: dict[str, dict] = {
         "catchphrase": "Snuggle in, it's story time.",
         "colors": {"body": (150, 110, 200), "accent": (255, 200, 90), "belly": (230, 215, 250)},
         "voice": "kokoro:bf_emma", "gender": "f",
+        "human_voice": "gemini:Gacrux", "direction": "Nana Owl, a wise, cosy grandmother owl who tells bedtime stories",
     },
 }
 
@@ -109,6 +116,47 @@ def guest_profile(g: dict) -> tuple[str, float]:
         except (TypeError, ValueError):
             pass
     return voice, pitch
+
+
+GUEST_HUMAN = {    # human (Gemini) voices for story characters, never one of the main cast's
+    ("f", "child"): ["gemini:Leda"],
+    ("f", "adult"): ["gemini:Kore", "gemini:Despina", "gemini:Callirrhoe", "gemini:Aoede"],
+    ("f", "old"): ["gemini:Vindemiatrix"],
+    ("m", "child"): ["gemini:Fenrir"],
+    ("m", "adult"): ["gemini:Achird", "gemini:Iapetus", "gemini:Orus", "gemini:Charon"],
+    ("m", "old"): ["gemini:Schedar", "gemini:Algenib"],
+}
+
+
+def human_voice(char_id: str, guests: dict | None = None) -> tuple[str, str] | None:
+    """(Gemini voice, acting note) for an English line, or None when the character has none.
+    A voice the owner picked on the Characters page wins: then the old voice is kept (None)."""
+    if guests and char_id in guests and char_id not in CAST:
+        g = guests[char_id]
+        if g.get("voice"):
+            return None
+        gender = "f" if str(g.get("gender", "")).lower().startswith("f") else "m"
+        age = str(g.get("age", "adult")).lower()
+        age = age if age in ("child", "adult", "old") else "adult"
+        words = f"{g.get('species', '')} {g.get('name', '')} {g.get('role', '')}".lower()
+        import hashlib
+        h = int(hashlib.md5((g.get("id", "") + g.get("name", "")).encode()).hexdigest()[:6], 16)
+        pool = GUEST_HUMAN[(gender, age)]
+        if any(w in words for w in BIG) and gender == "m":
+            pool = ["gemini:Algenib", "gemini:Orus"]
+        v = pool[h % len(pool)]
+        who = ", ".join(x for x in (g.get("name"), g.get("species"), g.get("role")) if x)
+        return v, f"{who} in a story for small children"
+    c = CAST.get(char_id)
+    if not c or not c.get("human_voice"):
+        return None
+    try:
+        from ..db import get_db
+        if ((get_db().get_setting("core_overrides") or {}).get(char_id) or {}).get("voice"):
+            return None
+    except Exception:  # noqa: BLE001
+        pass
+    return c["human_voice"], c["direction"]
 
 
 def voice_for(char_id: str, overrides: dict | None = None, lang: str = "en", guests: dict | None = None) -> str:

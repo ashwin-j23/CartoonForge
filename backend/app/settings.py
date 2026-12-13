@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     "post_time": "07:30",                 # (legacy single slot)
     "trend_share": 0.6,                   # share of new episodes taken from the trend analyser (rest = balanced mix)
     "variety_max": 0.32,                  # block a script whose lines overlap > 32% with a recent one (inauthentic-content guard)
+    "human_voices": False,                # English lines in human-sounding Gemini voices (GEMINI_API_KEY with billing; Kokoro if it fails)
     "ai_backgrounds": False,              # illustrated backgrounds from an AI image model (Gemini or OpenAI key; ~$0.04 each)
     "target_minutes": 7,                  # 6-8 minutes: the best video is 7.5 min; long ones lost viewers early
     "age_band": "preschool",              # default audience: toddler | preschool | early | big (see kids/psychology.py)
