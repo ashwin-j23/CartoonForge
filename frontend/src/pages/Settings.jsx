@@ -15,6 +15,7 @@ const KEY_GROUPS = [
   ['Voice', 'mic', 'Optional premium voices. Without it the studio uses free neural voices.', ['ELEVENLABS_API_KEY']],
   ['YouTube', 'tv', 'OAuth client from Google Cloud Console. The refresh token is filled in by Channel → Connect.', ['YT_CLIENT_ID', 'YT_CLIENT_SECRET', 'YT_REFRESH_TOKEN']],
   ['Instagram', 'camera', 'Reels: your Meta app’s Instagram App ID and secret (Instagram → API setup with Instagram login). Then Channel → Connect Instagram fills the token, which renews itself weekly.', ['IG_APP_ID', 'IG_APP_SECRET', 'IG_ACCESS_TOKEN']],
+  ['Backup translator', 'globe', 'Google Cloud → enable Cloud Translation API → Credentials → API key (restrict it to that API). Translates a dub only when every AI model is busy; stops at 450,000 characters a month.', ['GOOGLE_TRANSLATE_API_KEY']],
   ['Trends', 'trending', 'A plain YouTube Data API key (Google Cloud → Credentials → API key). Lets the trend scan see this week’s hottest kids videos.', ['YOUTUBE_API_KEY']],
 ]
 const SECTIONS = [

@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from . import config, storage
 from .db import get_db
-from .kids import languages, meta as metamod, safety
+from .kids import google_translate, languages, meta as metamod, safety
 from .settings import app_settings, secret
 
 TOKEN = "YT_DUB_REFRESH_TOKEN"
@@ -129,7 +129,7 @@ def line_times(ep: dict, work: Path, rs: dict) -> dict:
     return {"segs": [g["start"] for g in tl], "lines": lines}
 
 
-def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[Path, dict]:
+def render(ep: dict, lang: str, picture: Path, work: Path, log=print, backup: bool = False) -> tuple[Path, dict]:
     """The dubbed video: the episode's picture (copied, not redrawn) with a new soundtrack. Returns (file, script)."""
     from .pipeline import palette_for
     from .render import audio
@@ -139,7 +139,7 @@ def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[P
     times = line_times(ep, work, rs)
     rs["voice_rate"] = s.get("dub_voice_rate", "+0%")   # dub voices a touch brisker than the English (-4%): wordier languages fit
     secs = [[round(max(r[1] - r[0], .8), 1) for r in g] for g in times["lines"]]
-    script = metamod.translate_script(ep["script"], lang, secs)
+    script = metamod.translate_script(ep["script"], lang, secs, **({"backup": True} if backup else {}))
     gate = safety.check_episode({"script": script, "meta": {}})
     if not gate["ok"]:
         raise ValueError("Safety gate blocked the translation: " + "; ".join(
@@ -177,12 +177,16 @@ def render(ep: dict, lang: str, picture: Path, work: Path, log=print) -> tuple[P
 
 
 # ---------------------------------------------------------------- words around the video
-def dub_meta(ep: dict, lang: str, script: dict | None = None) -> dict:
+def dub_meta(ep: dict, lang: str, script: dict | None = None, backup: bool = False) -> dict:
     """Title, description (with the chapters named in the dub's language) and tags for the dubbed channel."""
     m = ep.get("meta") or {}
     loc = (m.get("localizations") or {}).get(lang) or metamod.localize(m, [lang]).get(lang) or {}
+    if not loc.get("title") and backup and google_translate.ready():
+        title, text = google_translate.translate([m["title"], (m.get("description") or "")[:2500]], lang)
+        loc = {"title": title, "description": text}
     if not loc.get("title"):
-        raise RuntimeError(f"Title not translated into {languages.name(lang)} (AI busy)")
+        from .llm.router import LLMBusy
+        raise LLMBusy(f"Title not translated into {languages.name(lang)} (AI busy)")
     native = languages.LANGS[lang][1]
     name = channel_name()
     main = app_settings().get("channel_name", "Croakaboo")
@@ -338,9 +342,11 @@ def _save(eid: str, lang: str, patch: dict) -> dict:
     return eds[lang]
 
 
-def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict | None = None, short: bool = True) -> dict:
+def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict | None = None, short: bool = True,
+         backup: bool = False) -> dict:
     """Dub one episode into one language and upload it, scheduled, to the dubbed channel.
-    base: script + timeline of a picture rendered again for dubbing (backlog), used instead of the stored ones."""
+    base: script + timeline of a picture rendered again for dubbing (backlog), used instead of the stored ones.
+    backup: let Google Translate do what the AI can't right now."""
     from .publish import youtube
     db = get_db()
     ep = {**db.get("episodes", eid), **(base or {})}
@@ -356,8 +362,8 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict
             picture = own = storage.fetch(ep["video_url"])
         if _height(picture) < 720:
             raise RuntimeError("Only the small preview of this episode is left; render it again to dub it")
-        video, script = render(ep, lang, picture, work, log)
-        meta = dub_meta(ep, lang, script)
+        video, script = render(ep, lang, picture, work, log, **({"backup": True} if backup else {}))
+        meta = dub_meta(ep, lang, script, **({"backup": True} if backup else {}))
         th = thumb(ep, lang, work / "thumb.jpg")
         rows = db.query("episodes", in_={"status": ["approved", "published"]}, limit=500, light=True)
         when = next_slot(rows, live_at(ep) or datetime.now(timezone.utc), _planned_times(), lang=lang)
@@ -553,8 +559,8 @@ def backlog(budget_s: float, log=print, lang: str | None = None, queue: list[dic
         for lg in _order(waiting_langs(ep)) if queue is not None else [lang] if lang else _order(wanted(ep, s)):
             if paused() or time.time() - t0 > budget_s - 420:
                 break
-            ed = make(ep["id"], lg, r["video"], log=lambda m, e=ep["id"]: log(m, e), base=base,
-                      short=bool(app_settings().get("backlog_shorts", True)))
+            ed = make_patiently(ep["id"], lg, budget_s - (time.time() - t0), lambda m, e=ep["id"]: log(m, e), picture=r["video"],
+                                base=base, short=bool(app_settings().get("backlog_shorts", True)))
             done.append(f"{ep['id']}:{lg}:{ed['status']}")
     except Exception as e:  # noqa: BLE001
         log(f"Dub backlog: '{ep['id']}' not drawn again: {str(e)[:200]}", ep["id"])
@@ -576,6 +582,20 @@ def _ai_back(left_s: float) -> bool:
     return True
 
 
+def make_patiently(eid: str, lang: str, left_s: float, log=print, **kw) -> dict:
+    """One dub: the AI translates; if it is busy, wait for it once and ask again; still busy: Google Translate does it."""
+    def busy(ed):
+        return str(ed.get("error") or "").startswith("Waiting: the AI translator")
+    t0 = time.time()
+    ed = make(eid, lang, log=log, backup=False, **kw)
+    if busy(ed) and _ai_back(left_s):
+        ed = make(eid, lang, log=log, backup=False, **kw)
+    if busy(ed) and time.time() - t0 < left_s and google_translate.ready():
+        log(f"{languages.name(lang)} dub: every AI translator is busy, so Google Translate does it")
+        ed = make(eid, lang, log=log, backup=True, **kw)
+    return ed
+
+
 def run(budget_s: float = 3600) -> list[str]:
     """Worker step: dub what is due until the time is used up."""
     from .pipeline import log
@@ -591,9 +611,7 @@ def run(budget_s: float = 3600) -> list[str]:
         if time.time() - t0 > budget_s or paused():
             break
         say = lambda m, e=eid: log(m, ep=e) if "dub" in m.lower() else None   # noqa: E731
-        ed = make(eid, lang, log=say)
-        if str(ed.get("error") or "").startswith("Waiting: the AI translator") and _ai_back(budget_s - (time.time() - t0)):
-            ed = make(eid, lang, log=say)
+        ed = make_patiently(eid, lang, budget_s - (time.time() - t0), say)
         done.append(f"{eid}:{lang}:{ed['status']}")
     if time.time() - t0 < budget_s and not paused():
         done += upload_shorts(budget_s - (time.time() - t0), lambda m: log(m))

@@ -216,10 +216,12 @@ def plain_words(text: str) -> str:
     return re.sub(r"\b(?:cocks?)\b", sub, text, flags=re.I)
 
 
-def translate_script(script: dict, lang: str, seconds: list[list[float]] | None = None) -> dict:
+def translate_script(script: dict, lang: str, seconds: list[list[float]] | None = None, backup: bool = False) -> dict:
     """A dubbed edition: same scenes/cards/timing structure, text in `lang`. Song lines stay short and rhythmic.
-    seconds: how long each original line lasts on screen (per segment); the translation must be sayable in that time."""
+    seconds: how long each original line lasts on screen (per segment); the translation must be sayable in that time.
+    backup: Google Translate does a segment the AI can't (every model busy, or today's AI budget used)."""
     import copy
+    from . import google_translate
     out = copy.deepcopy(script)
     out["language"] = lang
     for si, seg in enumerate(out["segments"]):
@@ -229,14 +231,19 @@ def translate_script(script: dict, lang: str, seconds: list[list[float]] | None 
                "Write numbers as words.\n") if seconds else ""
         cards = [(i, sc["card"]) for i, sc in enumerate(seg["scenes"]) if sc.get("card")]
         for attempt in range(3):                      # a model sometimes merges the lines: ask again
-            data, _ = complete_json(
-                "You translate children's TV scripts for dubbing. Keep it simple, warm and natural for a "
-                f"{psychology.band(script['age_band'])['ages']}-year-old native speaker; songs must rhyme and keep "
-                "short lines. Keep the same number of lines. JSON only.",
-                f"Language: {languages.name(lang)}.\nSegment kind: {seg['kind']}. Segment title: {seg['title']}\nLINES: {lines}\n"
-                f"CARD TEXTS: {[{**c, 'i': i} for i, c in cards]}\n{fit}"
-                "Return {\"title\": str, \"lines\": [same count], \"cards\": [{\"i\": int, \"text\": str, \"word\": str}]}",
-                temperature=0.3, max_tokens=4000)
+            try:
+                data, _ = complete_json(
+                    "You translate children's TV scripts for dubbing. Keep it simple, warm and natural for a "
+                    f"{psychology.band(script['age_band'])['ages']}-year-old native speaker; songs must rhyme and keep "
+                    "short lines. Keep the same number of lines. JSON only.",
+                    f"Language: {languages.name(lang)}.\nSegment kind: {seg['kind']}. Segment title: {seg['title']}\nLINES: {lines}\n"
+                    f"CARD TEXTS: {[{**c, 'i': i} for i, c in cards]}\n{fit}"
+                    "Return {\"title\": str, \"lines\": [same count], \"cards\": [{\"i\": int, \"text\": str, \"word\": str}]}",
+                    temperature=0.3, max_tokens=4000)
+            except LLMError:
+                if not (backup and google_translate.ready()):
+                    raise
+                data = _google_segment(seg, lang, cards, [c.get("name") for c in script.get("characters") or []])
             if isinstance(data, list):                 # some models answer with the bare list of lines
                 data = {"lines": data}
             new = data.get("lines") or []
@@ -257,6 +264,16 @@ def translate_script(script: dict, lang: str, seconds: list[list[float]] | None 
                     if c.get(k) and k in card:
                         card[k] = str(c[k])
     return out
+
+
+def _google_segment(seg: dict, lang: str, cards: list[tuple[int, dict]], names: list[str]) -> dict:
+    """One segment through Google Translate, in the shape the AI answers in."""
+    from . import google_translate
+    lines = [sc["text"] for sc in seg["scenes"]]
+    words = [(i, k, str(c[k])) for i, c in cards for k in ("text", "word") if c.get(k)]
+    got = google_translate.translate([seg["title"], *lines, *(w for _, _, w in words)], lang, names)
+    return {"title": got[0], "lines": got[1:len(lines) + 1], "google": True,
+            "cards": [{"i": i, k: t} for (i, k, _), t in zip(words, got[len(lines) + 1:])]}
 
 
 def shorten_lines(lines: list[str], seconds: list[float], lang: str, keep: list[float] | None = None) -> list[str]:

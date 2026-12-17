@@ -310,7 +310,7 @@ def test_backlog_draws_one_picture_and_dubs_every_language_with_its_shorts(monke
     drawn, rates = [], []
     monkeypatch.setattr(epr, "render", lambda sc, rs, work, log: drawn.append(sc) or rates.append(rs["voice_rate"]) or {"video": tmp_path / "p.mp4", "segments": [{"start": 0, "lines": []}]})
     calls = []
-    monkeypatch.setattr(dubs, "make", lambda eid, lg, pic, log=None, base=None, short=True: calls.append((lg, short, base["timeline"])) or {"status": "published"})
+    monkeypatch.setattr(dubs, "make", lambda eid, lg, picture=None, log=None, base=None, short=True, backup=False: calls.append((lg, short, base["timeline"])) or {"status": "published"})
     out = dubs.backlog(4000, lambda *a: None)
     assert len(drawn) == 1 and all(g["kind"] != "hello" for g in drawn[0]["segments"])      # greeting left out
     assert rates == ["-20%"]                                     # slower English timing leaves room for every language
