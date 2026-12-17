@@ -1001,6 +1001,23 @@ def analytics():
             "episodes": sorted(eps, key=lambda e: -e["views"])[:150]}
 
 
+@app.get("/api/insights/report", dependencies=[Depends(auth)])
+def insights_report():
+    from .kids import insights
+    return insights.latest()
+
+
+@app.post("/api/insights/report", dependencies=[Depends(auth)])
+def insights_report_run():
+    """Read the channel and rebuild the ranked action report now (changes nothing on YouTube)."""
+    from .kids import insights
+    try:
+        insights.run(lambda m: get_db().log(m))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Report failed: {str(e)[:200]}")
+    return insights.latest()
+
+
 @app.get("/api/growth", dependencies=[Depends(auth)])
 def get_growth():
     g = growth.status()

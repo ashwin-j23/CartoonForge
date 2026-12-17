@@ -451,17 +451,105 @@ function FeedbackTab() {
   )
 }
 
-const TABS = [['analytics', 'Analytics', null, 'chart'], ['growth', 'Growth', null, 'rocket'], ['feedback', 'Feedback', null, 'heart'], ['playbook', 'Playbook', null, 'bulb']]
+/* =========================================================== report: the daily A-to-Z analysis */
+const KIND = {
+  needs_yes: ['amber', 'Needs your yes'],
+  do: ['blue', 'Worth doing now'],
+  later: ['neutral', 'After the recovery plan'],
+  auto: ['green', 'Automatic'],
+}
+const AREA = { packaging: 'Titles & thumbnails', retention: 'Retention', subscribers: 'Subscribers', traffic: 'Traffic', languages: 'Languages', shorts: 'Shorts', risk: 'Risk', momentum: 'Momentum' }
+
+function Report() {
+  const { data, loading, setData } = useApi('/insights/report')
+  const [busy, run] = useAction()
+  const sm = data?.summary || {}
+  const acts = data?.actions || []
+  const traffic = Object.entries(sm.traffic || {}).sort((a, b) => b[1] - a[1])
+  const refresh = async () => { const r = await run('rep', () => post('/insights/report'), 'Report rebuilt'); if (r) setData(r) }
+
+  if (loading && !data) return <><div className="stats three"><Skeleton h={113} count={3} r={14} /></div><div className="skel analytics-skel" aria-busy="true" /></>
+
+  return (
+    <>
+      <div className="toolbar">
+        <p className="muted small grow">
+          Read from YouTube once a day, ranked by how many views or subscribers each step is likely to bring.
+          Nothing here changes the channel{data?.at ? ` · built ${fmtDate(data.at)}` : ''}.
+        </p>
+        <button className="btn primary" disabled={busy === 'rep'} onClick={refresh}>
+          {busy === 'rep' ? <Spinner /> : <Icon name="refresh" size={16} />}Rebuild now
+        </button>
+      </div>
+      {!acts.length && !data?.at ? (
+        <Empty icon="target" title="No report yet">It is built once a day with the stats, or now with Rebuild.</Empty>
+      ) : (
+        <>
+          <section className="stats three">
+            <Stat icon="eye" tone="blue" label={`Views · last ${data.days || 28} days`} value={fmtNum(sm.views)}
+              sub={sm.trend_7d != null ? `${sm.trend_7d > 0 ? '+' : ''}${sm.trend_7d}% vs a week ago` : null} />
+            <Stat icon="target" tone="pink" label="Click-through rate" value={sm.ctr == null ? '—' : `${sm.ctr}%`}
+              sub={sm.impressions ? `${fmtNum(sm.impressions)} impressions` : null} />
+            <Stat icon="heart" tone="green" label="Still watching at 0:30" value={sm.hold30 == null ? '—' : `${Math.round(sm.hold30 * 100)}%`}
+              sub={`${sm.subs ?? 0} new subscribers · ${sm.avg_pct ?? '—'}% watched`} />
+          </section>
+          {data.freeze_until && (
+            <div className="banner info"><Icon name="bulb" size={18} /><div className="wrap">
+              Changes to how episodes are made wait until {fmtDate(data.freeze_until)}, so the recovery plan gets a fair test first.
+            </div></div>
+          )}
+          {data.missing?.length > 0 && (
+            <div className="banner info"><Icon name="bulb" size={18} /><div className="wrap">Not read from YouTube this time: {data.missing.join(', ')}.</div></div>
+          )}
+          {traffic.length > 0 && (
+            <section className="card">
+              <div className="card-head"><h2><Icon name="chart" size={18} />Where the views come from</h2></div>
+              {traffic.map(([k, v]) => (
+                <div className="arm-row" key={k}><span className="arm-name">{k}</span><Bar value={v} max={100} tone="blue" /><span className="arm-v">{v}%</span></div>
+              ))}
+            </section>
+          )}
+          <section className="card">
+            <div className="card-head"><h2><Icon name="list" size={18} />What to do next</h2><span className="muted small">{acts.length} actions, best first</span></div>
+            {!acts.length ? <p className="muted">Nothing to fix right now.</p> : (
+              <ol className="report-list">
+                {acts.map((a) => (
+                  <li key={a.id} className="report-item">
+                    <div className="report-head">
+                      <span className="seg-rank-n">{a.rank}</span>
+                      <b className="grow">{a.title}</b>
+                      <Badge tone={KIND[a.kind]?.[0]} size="sm">{KIND[a.kind]?.[1] || a.kind}</Badge>
+                    </div>
+                    <p className="muted small">{AREA[a.area] || a.area} · {a.impact} impact · {a.why}</p>
+                    <p className="small">{a.do}</p>
+                    {a.videos?.length > 0 && (
+                      <ul className="report-videos small">
+                        {a.videos.map((v) => <li key={v.id}><Link to={`/episodes/${v.id}`}>{v.title}</Link></li>)}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </>
+      )}
+    </>
+  )
+}
+
+const TABS = [['report', 'Report', null, 'target'], ['analytics', 'Analytics', null, 'chart'], ['growth', 'Growth', null, 'rocket'], ['feedback', 'Feedback', null, 'heart'], ['playbook', 'Playbook', null, 'bulb']]
 
 export default function Insights() {
   const { tab } = useParams()
   const nav = useNavigate()
-  if (!TABS.some((t) => t[0] === tab)) return <Navigate to="/insights/analytics" replace />
+  if (!TABS.some((t) => t[0] === tab)) return <Navigate to="/insights/report" replace />
   return (
     <div className="page">
       <PageHead title="Insights" sub="How episodes perform, how the channel grows, and the child-development rules every script follows." />
       <Tabs value={tab} onChange={(t) => nav(`/insights/${t}`)} tabs={TABS} />
       <div className="tab-page">
+        {tab === 'report' && <Report />}
         {tab === 'analytics' && <Analytics />}
         {tab === 'growth' && <Growth />}
         {tab === 'feedback' && <FeedbackTab />}

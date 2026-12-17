@@ -223,6 +223,46 @@ def retention_curve(video_id: str, refresh_token: str = "") -> list[tuple[float,
     return [(float(x), float(y)) for x, y in r.json().get("rows") or []]
 
 
+def _analytics(params: dict, tok: str) -> list:
+    r = httpx.get("https://youtubeanalytics.googleapis.com/v2/reports", timeout=30,
+                  params={"ids": "channel==MINE", **params}, headers={"Authorization": f"Bearer {tok}"})
+    r.raise_for_status()
+    return r.json().get("rows") or []
+
+
+def video_report(ids: list[str], days: int = 28, refresh_token: str = "") -> tuple[dict, list[str]]:
+    """Per video over the last `days` days: views, minutes, subscribers gained, and (when YouTube gives them to the
+    API) thumbnail impressions and click-through rate. Read only. Returns ({video id: {...}}, [what could not be read])."""
+    from datetime import date, timedelta
+    if not ids:
+        return {}, []
+    tok = _access_token(refresh_token)
+    rng = {"startDate": (date.today() - timedelta(days=days)).isoformat(), "endDate": date.today().isoformat(),
+           "dimensions": "video"}
+    out: dict = {}
+    missing: list[str] = []
+    for i in range(0, len(ids), 200):
+        f = {"filters": "video==" + ",".join(ids[i:i + 200])}
+        for vid, v, mins, subs in _analytics({**rng, **f, "metrics": "views,estimatedMinutesWatched,subscribersGained"}, tok):
+            out[vid] = {"views": int(v), "minutes": float(mins), "subs": int(subs)}
+        try:
+            for vid, imp, ctr in _analytics({**rng, **f, "metrics": "videoThumbnailImpressions,videoThumbnailImpressionsClickRate"}, tok):
+                out.setdefault(vid, {}).update(impressions=int(imp), ctr=round(float(ctr), 2))
+        except Exception as e:  # noqa: BLE001 - not every channel/API version returns impression metrics
+            if "impressions" not in missing:
+                missing.append("impressions")
+    return out, missing
+
+
+def traffic_sources(days: int = 28, refresh_token: str = "") -> dict:
+    """{traffic source type (e.g. RELATED_VIDEO = suggested, SUBSCRIBER = browse, YT_SEARCH): views}. Read only."""
+    from datetime import date, timedelta
+    rows = _analytics({"startDate": (date.today() - timedelta(days=days)).isoformat(), "endDate": date.today().isoformat(),
+                       "metrics": "views", "dimensions": "insightTrafficSourceType", "sort": "-views"},
+                      _access_token(refresh_token))
+    return {src: int(v) for src, v in rows}
+
+
 def video_stats(ids: list[str], refresh_token: str = "") -> dict:
     if not ids:
         return {}

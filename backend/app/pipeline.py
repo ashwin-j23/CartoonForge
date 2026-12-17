@@ -1002,6 +1002,11 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
                 out["analytics"] = refresh_analytics()
             except Exception as e:  # noqa: BLE001
                 out["analytics"] = f"skipped: {str(e)[:120]}"
+            try:                                   # the daily A-to-Z report: ranked actions, read only
+                from .kids import insights
+                out["report"] = len(insights.run(lambda m: log(m)).get("actions") or [])
+            except Exception as e:  # noqa: BLE001
+                out["report"] = f"skipped: {str(e)[:120]}"
             try:
                 from .kids import growth
                 out["timezone"] = growth.tune_timezone()

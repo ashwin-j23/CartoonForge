@@ -71,7 +71,7 @@ function App() {
           <Route path="looks" element={<Looks />} />
           <Route path="library" element={<Navigate to="/library/trends" replace />} />
           <Route path="library/:tab" element={<Library />} />
-          <Route path="insights" element={<Navigate to="/insights/analytics" replace />} />
+          <Route path="insights" element={<Navigate to="/insights/report" replace />} />
           <Route path="insights/:tab" element={<Insights />} />
           <Route path="calendar" element={<Calendar />} />
           <Route path="channel" element={<Channel />} />
