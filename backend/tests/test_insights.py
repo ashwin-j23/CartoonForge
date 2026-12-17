@@ -48,7 +48,8 @@ def test_analyze_ranks_what_matters_and_labels_every_action():
     assert rep["freeze_until"] == "2999-01-01"
     low = next(a for a in rep["actions"] if a["id"] == "packaging:low_ctr")
     assert low["videos"][0]["id"] == "e1"
-    assert rep["summary"]["traffic"]["suggested"] == 92.7 and rep["summary"]["traffic"]["search"] == 0.2
+    assert rep["summary"]["traffic"]["suggested"] == 92.7
+    assert rep["summary"]["traffic"]["search"] == 0.2
     assert "id" in next(a for a in rep["actions"] if a["id"] == "languages:focus")["do"]
 
 
@@ -82,12 +83,14 @@ def test_run_reads_only_and_the_api_serves_the_report(monkeypatch):
     try:
         rep = insights.run(lambda m: None)
         assert not writes                                   # never touches the live channel
-        assert rep["summary"]["ctr"] == 1.1 and rep["summary"]["hold30"] == 0.5
+        assert rep["summary"]["ctr"] == 1.1
+        assert rep["summary"]["hold30"] == 0.5
         assert any(a["id"] == "packaging:channel_ctr" for a in rep["actions"])
         c = TestClient(main.app)
         h = {"Authorization": "Bearer " + c.post("/api/login", json={"password": config.ADMIN_PASSWORD}).json()["token"]}
         got = c.get("/api/insights/report", headers=h).json()
-        assert got["actions"] and got["history"][-1]["views"] == 400
+        assert got["actions"]
+        assert got["history"][-1]["views"] == 400
         assert c.get("/api/insights/report").status_code == 401
     finally:
         db.delete("episodes", ep["id"])

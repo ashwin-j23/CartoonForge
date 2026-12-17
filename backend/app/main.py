@@ -1007,7 +1007,8 @@ def insights_report():
     return insights.latest()
 
 
-@app.post("/api/insights/report", dependencies=[Depends(auth)])
+@app.post("/api/insights/report", dependencies=[Depends(auth)],
+          responses={400: {"description": "The report could not be built at all. A refused YouTube read does not cause this: the report is still returned, with that part listed under missing."}})
 def insights_report_run():
     """Read the channel and rebuild the ranked action report now (changes nothing on YouTube)."""
     from .kids import insights

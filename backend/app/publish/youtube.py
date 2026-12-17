@@ -248,7 +248,7 @@ def video_report(ids: list[str], days: int = 28, refresh_token: str = "") -> tup
         try:
             for vid, imp, ctr in _analytics({**rng, **f, "metrics": "videoThumbnailImpressions,videoThumbnailImpressionsClickRate"}, tok):
                 out.setdefault(vid, {}).update(impressions=int(imp), ctr=round(float(ctr), 2))
-        except Exception as e:  # noqa: BLE001 - not every channel/API version returns impression metrics
+        except Exception:  # noqa: BLE001 - not every channel/API version returns impression metrics
             if "impressions" not in missing:
                 missing.append("impressions")
     return out, missing
