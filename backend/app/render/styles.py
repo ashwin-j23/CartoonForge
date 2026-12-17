@@ -19,16 +19,20 @@ from functools import lru_cache
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 ALL = ["toddler", "preschool", "early", "big"]
-CURRENT = {"style": "classic"}          # the look of the episode being rendered (set by the Timeline)
+CURRENT = {"style": "classic", "light": "day"}          # the look of the episode being rendered (set by the Timeline)
 
 
-def set_style(style: str | None) -> str:
+def set_style(style: str | None, light: str = "day") -> str:
+    CURRENT["light"] = light
     CURRENT["style"] = style if style in STYLES else "classic"
     return CURRENT["style"]
 STYLES: dict[str, dict] = {
     "toy3d": {"label": "3D cartoon", "bands": ALL, "stepped": False, "engine": "3d",
               "note": "Real 3D (Blender): soft vinyl-toy characters with cartoon outlines, 3D sets with depth and "
                       "shadows. Slower to render: ~1-2 s a frame on CPU, much faster on an NVIDIA GPU."},
+    "lilypond": {"label": "Lily Pond (Croakaboo's own)", "bands": ALL, "stepped": False,
+                 "note": "Croakaboo's own world: a lily-pond village with mushroom houses in teal, orange and cream, "
+                         "painted on paper, bigger characters, and the light of the story (morning, day, golden, rain, dusk)."},
     "classic": {"label": "Classic cartoon", "bands": ALL, "stepped": False,
                 "note": "Soft 3D-shaded picture-book cartoon (the channel's signature look)."},
     "storybook": {"label": "Storybook (hand-made)", "bands": ALL, "stepped": False,
@@ -54,7 +58,7 @@ def get(style: str | None) -> dict:
 
 
 def for_band(band: str) -> list[str]:
-    return [k for k, v in STYLES.items() if band in v["bands"] and v.get("engine") != "3d"]   # auto never picks slow 3D
+    return [k for k, v in STYLES.items() if band in v["bands"] and v.get("engine") != "3d" and k != "lilypond"]   # auto never picks slow 3D or the fixed look
 
 
 # ---------------------------------------------------------------- textures (cached)
@@ -168,7 +172,7 @@ def sprite_fx(img: Image.Image, style: str) -> Image.Image:
     if style in ("classic", "pixel", "risograph", "ps2") or img.width < 12:
         return img
     h = img.height
-    if style == "storybook":                            # crayon tooth: the flat fills pick up paper grain
+    if style in ("storybook", "lilypond"):              # crayon tooth: the flat fills pick up paper grain
         tex = _noise(img.width, img.height, 5, 2).point(lambda v: 236 + v // 13)
         rgb = ImageChops.multiply(img.convert("RGB"), Image.merge("RGB", (tex, tex, tex)))
         res = rgb.convert("RGBA")
@@ -214,6 +218,12 @@ def bg_fx(img: Image.Image, style: str) -> Image.Image:
     w, h = img.size
     if style == "storybook":
         return _watercolour(img)
+    if style == "lilypond":                             # the same brush, lighter: these sets are drawn in painted colours
+        pad = max(4, h // 60)                           # extended edges, so no dark line runs around the picture
+        big = img.resize((w + pad * 2, h + pad * 2), box=(0, 0, w, h))
+        big.paste(img, (pad, pad))
+        wet = _watercolour(big).crop((pad, pad, pad + w, pad + h))
+        return ImageEnhance.Brightness(Image.blend(img, wet, .5)).enhance(1.07)
     if style == "comic":
         edges = img.convert("L").filter(ImageFilter.FIND_EDGES).point(lambda v: 0 if v > 40 else 255)
         tone = _halftone(w, h, max(6, h // 90))
@@ -248,7 +258,7 @@ PIXEL_PALETTE = None
 
 
 def frame_fx(f: Image.Image, style: str, t: float) -> Image.Image:
-    if style == "storybook":                            # one paper sheet over everything (cards, text, characters)
+    if style in ("storybook", "lilypond"):              # one paper sheet over everything (cards, text, characters)
         return ImageChops.multiply(f.convert("RGB"), _paper_light(f.width, f.height))
     if style in ("classic", "comic", "paper"):
         if style == "paper":                            # film grain for the stop-motion feel

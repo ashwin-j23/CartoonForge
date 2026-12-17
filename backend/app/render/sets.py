@@ -109,13 +109,18 @@ def background(set_id: str, W: int, H: int, vivid: float = 1.0, calm: bool = Fal
     illustration replaces the drawn set when one was generated for this episode."""
     from . import palette
     from .styles import CURRENT
-    return _styled_bg(set_id, W, H, vivid, CURRENT["style"], AI_BG.get(set_id, ""), palette.wash(calm))
+    return _styled_bg(set_id, W, H, vivid, CURRENT["style"], AI_BG.get(set_id, ""), palette.wash(calm),
+                      CURRENT["light"] if CURRENT["style"] == "lilypond" else "")
 
 
 @lru_cache(maxsize=10)
 def _styled_bg(set_id: str, W: int, H: int, vivid: float, style: str, ai: str = "",
-               wash: tuple = (255, 247, 236)) -> Image.Image:
+               wash: tuple = (255, 247, 236), light: str = "") -> Image.Image:
     from .styles import bg_fx
+    if light and not ai:
+        from . import pond
+        if set_id in pond.SETS:
+            return bg_fx(pond.draw(set_id, W, H, light), style)
     img = _graded(set_id, W, H, vivid, ai, wash)
     return img if style == "classic" or ai else bg_fx(img, style)      # AI art is already painted in the style
 
@@ -153,11 +158,11 @@ def background_blur(set_id: str, W: int, H: int, vivid: float = 1.0, calm: bool 
     """Lens blur for close-ups (depth of field)."""
     from . import palette
     from .styles import CURRENT
-    return _blur_bg(set_id, W, H, vivid, CURRENT["style"], calm, palette.wash(calm))
+    return _blur_bg(set_id, W, H, vivid, CURRENT["style"], calm, palette.wash(calm), CURRENT["light"])
 
 
 @lru_cache(maxsize=6)
-def _blur_bg(set_id: str, W: int, H: int, vivid: float, style: str, calm: bool = False, wash: tuple = ()) -> Image.Image:
+def _blur_bg(set_id: str, W: int, H: int, vivid: float, style: str, calm: bool = False, wash: tuple = (), light: str = "") -> Image.Image:
     return background(set_id, W, H, vivid, calm).filter(ImageFilter.GaussianBlur(max(2, H // 160)))
 
 
@@ -326,6 +331,8 @@ def _particles(kind: str, W: int, H: int):
         return [(rnd.random(), rnd.random(), rnd.uniform(.01, .025), rnd.uniform(.03, .07)) for _ in range(18)]
     if kind == "snow":
         return [(rnd.random(), rnd.random(), rnd.uniform(.006, .012), rnd.uniform(.03, .06)) for _ in range(40)]
+    if kind == "rain":
+        return [(rnd.random(), rnd.random(), rnd.uniform(.02, .035), rnd.uniform(.5, .7)) for _ in range(46)]
     if kind == "leaves":
         return [(rnd.random(), rnd.random(), rnd.uniform(.02, .035), rnd.uniform(.02, .04)) for _ in range(6)]
     return []
@@ -334,6 +341,10 @@ def _particles(kind: str, W: int, H: int):
 def overlay(frame: Image.Image, set_id: str, t: float, avoid: tuple[float, float] | None = None):
     """Moving set particles. `avoid` = (top, bottom) as fractions of the height: no clouds there (e.g. a title)."""
     kind = (SETS.get(set_id) or {}).get("overlay")
+    from .styles import CURRENT
+    if CURRENT["style"] == "lilypond":
+        from . import pond
+        kind = pond.overlay_kind(set_id, CURRENT["light"], kind)
     if not kind:
         return
     W, H = frame.size
@@ -363,6 +374,10 @@ def overlay(frame: Image.Image, set_id: str, t: float, avoid: tuple[float, float
             xx = x * W + math.sin(t * .8 + x * 20) * 15
             rr = r * H
             d.ellipse([xx - rr, y * H - rr, xx + rr, y * H + rr], fill=(255, 255, 255))
+        elif kind == "rain":                                  # soft, slow drops: cosy, not a storm
+            x, y0, ln, v = p
+            y = (y0 + t * v) % 1.1 - .05
+            d.line([(x * W, y * H), (x * W - ln * H * .12, (y + ln) * H)], fill=(226, 238, 248), width=max(2, H // 360))
         elif kind == "leaves":
             x, y0, s, v = p
             y = (y0 + t * v) % 1.1

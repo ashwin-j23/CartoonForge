@@ -251,6 +251,8 @@ def palette_for(ep: dict, s: dict) -> str:
     from .render import palette
     fixed = ep.get("palette") if ep.get("palette") in palette.PALETTES else \
         (s.get("palette") if s.get("palette") in palette.PALETTES else None)
+    if not fixed and style_for(ep, s) == "lilypond":         # Croakaboo's own world has its own colours
+        return "croakaboo"
     return palette.choose(ep.get("category"), ep.get("age_band"), fixed)
 
 

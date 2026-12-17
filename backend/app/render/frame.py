@@ -72,7 +72,10 @@ class Timeline:
         from .characters import register_guests
         from .styles import set_style
         register_guests(script)
-        self.style = set_style(settings.get("_style") or settings.get("art_style"))
+        from . import pond
+        self.light = settings.get("_light") or pond.light_for(script)
+        self.style = set_style(settings.get("_style") or settings.get("art_style"), self.light)
+        self.near = self.style == "lilypond"          # this look stands closer: bigger friends, fewer wide shots
         self.ai_bg = dict(settings.get("_bg_images") or {})
         sets.AI_BG.clear()
         sets.AI_BG.update(self.ai_bg)
@@ -82,7 +85,7 @@ class Timeline:
         from .characters import register_guests
         from .styles import set_style
         register_guests(self.script)
-        set_style(getattr(self, "style", "classic"))
+        set_style(getattr(self, "style", "classic"), getattr(self, "light", "day"))
         palette.set_current(getattr(self, "palette", "rainbow_playground"), getattr(self, "band", "preschool"))
         sets.AI_BG.clear()
         sets.AI_BG.update(getattr(self, "ai_bg", {}))
@@ -279,8 +282,8 @@ def _blink(t: float, seed: int) -> bool:
 
 
 def _place(frame, cid, x, ground, t, H, *, speaking, mouth, emotion, action, look, appear, seed, energy=1.0, role="",
-           changed=None):
-    base_h = _base_h(cid, H)
+           changed=None, near=1.0):
+    base_h = _base_h(cid, H, near)
     arms = ARMS_FOR.get(action, "down")
     if action == "dance":
         arms = "wave" if int(t * 2) % 2 else "up"
@@ -483,8 +486,15 @@ Box = tuple  # (x0, y0, x1, y1)
 BASE_H = {"hoppy": .9, "pip": .82, "mimi": .95, "bo": 1.12, "zuzu": .95, "nana": .95}
 
 
-def _base_h(cid: str, H: int) -> int:
-    return int(H * .36 * BASE_H.get(cid, .95))
+def _near(tl, n: int, card) -> float:
+    """How much bigger the friends are drawn than in the classic look; three beside a card have no room to grow."""
+    if not getattr(tl, "near", False):
+        return 1.0
+    return (1.0 if n > 2 else 1.14 if n == 2 else 1.3) if card else {1: 1.42, 2: 1.36}.get(n, 1.2)
+
+
+def _base_h(cid: str, H: int, k: float = 1.0) -> int:
+    return int(H * .36 * k * BASE_H.get(cid, .95))
 
 
 @lru_cache(maxsize=256)
@@ -501,10 +511,10 @@ def _sprite_extent(cid: str, base_h: int, style: str) -> tuple[int, int, int, in
     return sw, sh, x0, y0, x1, y1
 
 
-def _char_box(cid: str, x: float, ground: float, H: int, energy: float, role: str = "") -> Box:
+def _char_box(cid: str, x: float, ground: float, H: int, energy: float, role: str = "", near: float = 1.0) -> Box:
     """Everything this friend can cover while standing at x: hop, dance sway, talk/squash scale, lean, role tag."""
     from .styles import CURRENT
-    sw, sh, bx0, by0, bx1, by1 = _sprite_extent(cid, _base_h(cid, H), CURRENT.get("style", "classic"))
+    sw, sh, bx0, by0, bx1, by1 = _sprite_extent(cid, _base_h(cid, H, near), CURRENT.get("style", "classic"))
     kx, ky = 1.15, 1.1                                   # squash x talk bounce, plus a little lean
     sway = H * .022
     left = x - sway - (sw / 2 - bx0) * kx
@@ -543,7 +553,7 @@ def _scene_boxes(tl: Timeline, sc: dict, data: dict, on: list, xs: list, card, s
     roles = data.get("roles") or {}
     ground = H * .93
     for c, xf in zip(on, xs):
-        boxes[c] = _clip(_char_box(c, W * xf, ground, H, tl.pace["motion"], str(roles.get(c, ""))), W, H)
+        boxes[c] = _clip(_char_box(c, W * xf, ground, H, tl.pace["motion"], str(roles.get(c, "")), _near(tl, len(on), card)), W, H)
     sx, sy, size = _sunny_spot(side, speaker == "sunny", W, H)
     r = size * .53                                        # sprite canvas + rotation/wobble
     boxes["sunny"] = _clip((sx - r - W * .005, sy - r - H * .01, sx + r + W * .005, sy + r + H * .01), W, H)
@@ -622,11 +632,12 @@ def _plan_shots(tl, si, sc, data, on, xs, card, speaker, W, H, side):
     rnd = _r.Random(si * 7919 + 13)
     boxes = _scene_boxes(tl, sc, data, on, xs, card, speaker, side, W, H)
     sp_x = W * xs[on.index(speaker)] if speaker in on else None
-    face_y = H * .67                                    # where faces sit (ground .93H, sprites ~.36H tall)
+    near = getattr(tl, "near", False)
+    face_y = H * (.6 if near else .67)                  # where faces sit (ground .93H, sprites ~.36H tall)
     zmax = pc["zoom"]
     close = min(2.1, zmax * 1.3)
     # (name, framing, subjects, weight). Framings are deliberately far apart so every cut reads as a NEW shot.
-    cands = [("wide", (W / 2, H / 2, 1.0), [], 2.0)]
+    cands = [("wide", (W / 2, H * (.56 if near else .5), 1.1 if near else 1.0), [], .9 if near else 2.0)]
     if sp_x is not None:
         cands.append(("face", (sp_x, face_y, close), [speaker], 3.0))
         cands.append(("speaker", (sp_x, H * .66, zmax), [speaker], 1.5))
@@ -790,7 +801,7 @@ def _vignette(W: int, H: int):
 
 def render(tl: Timeline, t: float) -> Image.Image:
     from .styles import frame_fx, set_style, step_time
-    style = set_style(getattr(tl, "style", "classic"))
+    style = set_style(getattr(tl, "style", "classic"), getattr(tl, "light", "day"))
     ts = step_time(t, style)                        # stop-motion looks move 12 times a second
     f = _render(tl, ts)
     k, story = _transition(tl, ts)
@@ -933,7 +944,7 @@ def _render(tl: Timeline, t: float) -> Image.Image:
                      else data.get("action", "idle")) if is_sp else ("dance" if data.get("action") == "dance" else "idle")),
                look=0 if is_sp else (1 if sx_speaker > xf else -1),
                appear=popin if popin and not is_sp else (first if first > seg["start"] + .01 else None),
-               seed=hash(c) % 7, energy=energy, role=str(roles.get(c, ""))[:22])
+               seed=hash(c) % 7, energy=energy, role=str(roles.get(c, ""))[:22], near=_near(tl, len(on), card))
 
     s_emo, s_since = (emotion, emo_since) if speaker == "sunny" else expression.listener(track, sc, t, 1, in_pause)
     _sunny(f, tl, t, speaker == "sunny" and talking, mouth, s_emo, data.get("action", "idle"), W, H, s_since, side)

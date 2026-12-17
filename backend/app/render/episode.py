@@ -212,7 +212,9 @@ def thumbnail(script: dict, settings: dict, out: Path, size=(1280, 720)) -> Path
     from ..kids import psychology as ps
     from ..kids.cast import CAST, STAR
     from .styles import set_style
-    set_style(settings.get("_style") or (settings.get("art_style") if settings.get("art_style") != "auto" else None))
+    from .pond import light_for
+    set_style(settings.get("_style") or (settings.get("art_style") if settings.get("art_style") != "auto" else None),
+              light_for(script))
     from . import palette
     palette.set_current(settings.get("_palette") or palette.choose(script.get("category"), script.get("age_band")),
                         script.get("age_band", "preschool"))

@@ -60,6 +60,11 @@ PALETTES: dict[str, dict] = {
                  "colors": ["#ff6f59", "#ffcc5c", "#88d8b0", "#6c5b7b", "#f8f8f8"], "source": FILMORA},
     "music_room": {"name": "Music Room Rhythm", "group": "educational", "mood": "Upbeat, rhythmic, friendly",
                    "colors": ["#ff4d6d", "#ffb3c1", "#3c6e71", "#284b63", "#f5f3f4"], "source": FILMORA},
+    # ---- Croakaboo's own colours (art style "lilypond")
+    "croakaboo": {"name": "Croakaboo Lily Pond", "group": "signature", "mood": "Warm, calm, our own: teal, orange, cream",
+                  "colors": ["#2fa79b", "#f08a46", "#ffcc5c", "#7e68a8", "#faf0dc", "#2b2b4b"], "source": ""},
+    "croakaboo_dusk": {"name": "Croakaboo Dusk", "group": "signature", "mood": "Bedtime purple with lantern light",
+                       "colors": ["#7e68a8", "#f0a066", "#ffd98a", "#5f9ea6", "#f3e9f5", "#2b2b4b"], "source": ""},
     # ---- measured on real kids' videos (OKLCH dominant colours, chroma >= 0.08)
     "st_real_a": {"name": "Real-show palette A", "group": "measured", "mood": "Natural, calm: teals, sage, plum, rust",
                   "colors": ["#69506c", "#47a98f", "#a2ab7a", "#3f93ae", "#bcdbae", "#2f7687", "#67cbbf", "#a36c3e",
@@ -83,7 +88,7 @@ FOR_CATEGORY = {
 # softer for the youngest, bolder for big kids (Filmora); the measured real-show palettes are a calm middle
 FOR_BAND = {"toddler": "dreamy_nursery"}
 BIG_SWAP = {"rainbow_playground": "superhero_pop", "toy_box": "arcade_hero", "candy_shop": "birthday_balloon"}
-CALM_COMPANION = {"pastel": None, "measured": "storybook_naptime"}        # calm/bedtime segments
+CALM_COMPANION = {"signature": "croakaboo_dusk", "pastel": None, "measured": "storybook_naptime"}        # calm/bedtime segments
 CALM_DEFAULT = "cotton_candy"
 # Saturation ceiling by age (Straits Times: high chroma + many hues = most stimulating; balance matters)
 VIVID_CAP = {"toddler": 1.0, "preschool": 1.14, "early": 1.24, "big": 1.32}
