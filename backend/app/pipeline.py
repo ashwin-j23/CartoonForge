@@ -435,6 +435,8 @@ def publish(eid: str, force: bool = False) -> dict:
             # uploaded early as a scheduled video: YouTube itself makes it public exactly at the slot
             privacy, when = "private", slot.isoformat(timespec="seconds").replace("+00:00", "Z")
         desc = meta.get("description", "") if ep.get("kind") == "short" else feedback.with_link(meta.get("description", ""), ep["id"])
+        if ep.get("kind") == "short":
+            desc = full_episode_link(desc, db.get("episodes", ep["parent_id"]) if ep.get("parent_id") else None)
         if ep.get("kind") in (None, "episode"):
             fetched = local
             local, desc, cut = trim_opening(local, ep.get("timeline") or [], desc)
@@ -608,6 +610,17 @@ def _short_record(p: dict, out: Path, n: int, song: bool, dur: float, source: st
         "qa": {"ok": True, "checks": [{"name": source, "ok": True, "detail": p["id"]}]}})
     log(f"Short cut from '{p['topic']}' ({dur:.0f}s){'' if source.startswith('Cut from approved') else ' — ' + source}", ep=ep["id"])
     return ep
+
+
+def full_episode_link(desc: str, parent: dict | None) -> str:
+    """A Short's description opens with a link to the full episode it was cut from, once that episode is on YouTube.
+    Shorts brought 3,732 views and 8 subscribers in 28 days (Nov 19 - Dec 16) and said only 'is on our channel':
+    a viewer who wanted the rest of the story had to go looking for it."""
+    vid = ((parent or {}).get("youtube") or {}).get("id")
+    if not vid or f"youtu.be/{vid}" in (desc or ""):
+        return desc or ""
+    title = ((parent or {}).get("meta") or {}).get("title") or (parent or {}).get("topic") or "the full episode"
+    return f"▶ Full episode: {title} https://youtu.be/{vid}\n\n{desc or ''}".strip()
 
 
 def make_short(parent_id: str, n: int = 0) -> dict:
