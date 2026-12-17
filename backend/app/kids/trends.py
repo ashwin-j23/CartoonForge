@@ -246,7 +246,7 @@ def next_trend(band: str | None = None) -> dict | None:
     db = get_db()
     used = planner.used_topics()
     for t in db.query("trends", eq={"used": False}, order="score", desc=True, limit=50):
-        if t["topic"].lower() in used:
+        if t["topic"].lower() in used or planner.told_recently(t["topic"]):
             continue
         if band and band not in categories.get(t["category"])["bands"]:
             continue

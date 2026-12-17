@@ -134,14 +134,14 @@ def _worker():
 _last_dispatch: dict = {}
 
 
-def _dispatch_github(workflow: str = "") -> bool:
+def _dispatch_github(workflow: str = "", inputs: dict | None = None) -> bool:
     if not (config.GITHUB_REPO and config.GITHUB_TOKEN):
         _last_dispatch["status"] = "no GITHUB_TOKEN" if config.GITHUB_REPO else "no GITHUB_REPO"
         return False
     wf = workflow or config.GITHUB_WORKFLOW
     r = httpx.post(f"https://api.github.com/repos/{config.GITHUB_REPO}/actions/workflows/{wf}/dispatches",
                    headers={"Authorization": f"Bearer {config.GITHUB_TOKEN}", "Accept": "application/vnd.github+json"},
-                   json={"ref": config.GITHUB_REF}, timeout=20)
+                   json={"ref": config.GITHUB_REF, **({"inputs": inputs} if inputs else {})}, timeout=20)
     _last_dispatch["status"] = r.status_code
     if r.status_code >= 300:
         try:
@@ -1006,13 +1006,19 @@ def get_growth():
     g = growth.status()
     s = app_settings()
     now = datetime.now(timezone.utc)
-    days = (int(s.get("compilation_weekday", 5)) - now.weekday()) % 7
+    days = min(((int(d) - now.weekday()) % 7 for d in s.get("compilation_weekdays") or []), default=None)
     return {**g, "shorts": [_summary(e) for e in g["shorts"]], "compilations": [_summary(e) for e in g["compilations"]],
-            "next_compilation": (now + timedelta(days=days)).date().isoformat() if s.get("compilation_weekly") else None}
+            "next_compilation": (now + timedelta(days=days)).date().isoformat() if s.get("compilation_weekly") and days is not None else None}
 
 
 @app.post("/api/growth/compilation", dependencies=[Depends(auth)])
 def compilation_now():
+    if config.WORKER_MODE == "github":                   # hours of drawing: its own job on the render farm
+        from . import compilations
+        done = [e for e in get_db().query("episodes", eq={"status": "published"}, limit=1000) if e.get("kind") == "compilation"]
+        if not _dispatch_github("compilation.yml", {"theme": compilations.next_theme(done)}):
+            raise HTTPException(502, "GitHub did not start the compilation job")
+        return {"queued": True}
     try:
         return _full(pipeline.make_compilation())
     except ValueError as ex:
@@ -1073,7 +1079,7 @@ def get_settings():
 def put_settings(body: dict):
     clean = {k: v for k, v in body.items() if k in DEFAULTS}
     if "target_minutes" in clean:
-        clean["target_minutes"] = max(5, min(15, float(clean["target_minutes"])))
+        clean["target_minutes"] = max(3, min(15, float(clean["target_minutes"])))
     if "pace" in clean and clean["pace"] not in (*psychology.PACES, "auto"):
         raise HTTPException(400, "pace must be calm, lively, rapid or auto")
     if "palette" in clean and clean["palette"] != "auto":

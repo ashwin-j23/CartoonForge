@@ -62,7 +62,8 @@ def _source_block(source: dict | None) -> str:
 def outline(category: dict, topic: str, band_id: str, minutes: float, lang: str = "en", source: dict | None = None,
             hints: str = "") -> dict:
     b = psychology.band(band_id)
-    bp = category["blueprint"]
+    bp = categories.blueprint(category, minutes)
+    short = minutes <= 5.5
     system = ("You are the head writer of a warm, award-quality preschool/kids TV show on YouTube. You design "
               "episodes with child-development experts. Reply with JSON only.")
     user = (f"Plan one {minutes:.0f}-minute episode.\nCategory: {category['name']}\nTopic: {topic}\n"
@@ -74,6 +75,8 @@ def outline(category: dict, topic: str, band_id: str, minutes: float, lang: str 
             f"{('WHAT OUR AUDIENCE DATA SAYS: ' + hints) if hints else ''}\n\n"
             "Return JSON: {\"title_idea\": str, \"summary\": str (2 sentences for parents: what the child learns), "
             "\"key_words\": [3-6 words the child should learn, single words], \"lesson\": str, "
+            "\"story_question\": str (the ONE question this episode answers at its end, max 9 words, said to a 4-year-old: "
+            "'Can a tiny mouse save a lion?', 'Why is the garden dark?'), "
             "\"characters\": [0-6 characters this episode needs besides our cast (a recurring friend: just {\"id\": its id}; "
             "otherwise a NEW design (story characters for books/fables, "
             "an animal Zuzu meets, a king, a girl from Nairobi...). Each: {\"id\": short lowercase id, \"name\": str, "
@@ -89,8 +92,11 @@ def outline(category: dict, topic: str, band_id: str, minutes: float, lang: str 
             "\"song_idea\": str (only for song)}]}\n"
             "The segment right after hello is at most 1.2 minutes and its first beat is the story's PROBLEM already "
             "happening; slow scene-setting comes later.\n"
-            f"Minutes must add up to about {minutes:.0f}. hello ≈ 0.2, goodbye ≈ 0.25, recap ≈ 0.5, songs ≈ 1.2-1.6, "
-            f"others share the rest (each 1.5-{b['segment'] + 0.6:.1f}).")
+            f"Minutes must add up to about {minutes:.0f}. hello ≈ 0.2, goodbye ≈ 0.25, recap ≈ 0.5, "
+            f"songs ≈ {'0.7-0.9' if short else '1.2-1.6'}, "
+            f"others share the rest (each {'0.9' if short else '1.5'}-{b['segment'] + 0.6:.1f})."
+            + (" This is a SHORT episode: one problem, one turn, one ending. The last segment before goodbye answers "
+               "the story_question out loud." if short else ""))
     for attempt in range(2):                           # a model sometimes answers with a stub: ask once more
         data, _ = complete_json(system, user + "\nReturn compact (minified) JSON.", temperature=0.8, max_tokens=6000,
                                 salvage=False)
@@ -126,10 +132,10 @@ def write_segment(seg: dict, plan: dict, category: dict, band_id: str, prev_tail
                  "about 8 seconds, no title card, no greeting, no catchphrase, no names being introduced. "
                  "Line 1: something HAPPENS, mid-action, to the character this episode is about: the story's problem or "
                  "surprise, shown not explained, max 9 words ('Oh no! My wagon is stuck in the mud!', 'Ta-da! A great "
-                 "big present for you, Hoppy!'). Line 2: hoppy, kind=question, turns to the child and asks them to say or "
-                 "do ONE thing about it, naming what the title promises, max 10 words ('Can you push with me? Say: push, "
-                 "push!'). Line 3: hoppy, one line with the promise of the episode, max 10 words ('Let's get that wagon "
-                 "out!'). (The song's chorus is added after line 2 automatically.) Then the story starts.",
+                 "big present for you, Hoppy!'). Line 2: hoppy, kind=question, turns to the child and asks THE question "
+                 "this story answers, max 9 words ('Can a tiny mouse save a lion?', 'Will the wagon ever get out?'). "
+                 "Never 'can you say' or 'can you see'. Line 3: hoppy, one line that starts the action, max 8 words "
+                 "('Quick, let's find out!'). Then the story starts at once.",
         "goodbye": "AT MOST 4 short lines (about 15 seconds; the next episode plays right after): praise the child's "
                    "effort in one line, one friend's warm goodbye, a tiny 'next time we will…' preview that makes them "
                    "want to come back, 'See you next time, little sprouts!'. Calm, slower. No roll call of every friend.",
@@ -156,7 +162,8 @@ def write_segment(seg: dict, plan: dict, category: dict, band_id: str, prev_tail
                   "2 lines, and a question to the child comes within the first 4 lines. Explain the place and the friends "
                   "only once the problem is running.")
     user = (f"EPISODE: {plan.get('title_idea')} — {category['name']}. Key words: {plan.get('key_words')}. "
-            f"Lesson: {plan.get('lesson', '')}\n{psychology.writer_brief(band_id)}\nCAST:\n{cast.bible()}\n"
+            f"Lesson: {plan.get('lesson', '')}\nThe question this episode answers: {plan.get('story_question', '')}\n"
+            f"{psychology.writer_brief(band_id)}\nCAST:\n{cast.bible()}\n"
             f"{_guest_bible(plan.get('characters'))}\n"
             f"Write SEGMENT \"{seg.get('title')}\" (kind: {kind}). Opening wonder question: {seg.get('wonder', '')}\n"
             f"Beats: {seg.get('beats', [])}\n{('Song idea: ' + seg['song_idea']) if seg.get('song_idea') else ''}\n"
@@ -224,21 +231,18 @@ def chorus(script: dict) -> list[dict]:
 
 
 def cold_open(script: dict) -> dict:
-    """Finish the opening (after the last rewrite, safe to run twice): the child is asked something, two lines of the
-    song's chorus play right after, and the first story segment starts without 'snuggle in, it's story time'."""
+    """Finish the opening (after the last rewrite, safe to run twice): the question the story answers is asked right
+    after the first line, nothing is sung before the story, and the first story segment starts without 'snuggle in,
+    it's story time'."""
     segs = script.get("segments") or []
     if not segs or segs[0]["kind"] != "hello":
         return script
     hook = [sc for sc in segs[0]["scenes"] if not sc.get("_tease")]
     if hook and not any(sc.get("kind") == "question" for sc in hook):
-        key = next((str(k) for k in script.get("key_words") or [] if k), "")
-        hook.insert(1, {"speaker": cast.STAR, "text": f"Can you say {key} with me?" if key else "Can you help me?",
+        hook.insert(1, {"speaker": cast.STAR, "text": str(script.get("story_question") or "").strip() or "What will happen next?",
                         "kind": "question", "emotion": "excited", "action": "point",
                         "cast": (hook[0].get("cast") or [cast.STAR])[:3], "card": None})
-    tease = [{"speaker": c["speaker"], "text": c["text"], "kind": "sing", "emotion": "happy", "action": "dance",
-              "cast": (c.get("cast") or [c["speaker"]])[:3], "card": None, "_tease": True} for c in chorus(script)]
-    at = next((i + 1 for i, sc in enumerate(hook) if sc.get("kind") == "question"), len(hook))
-    segs[0]["scenes"] = hook[:at] + tease + hook[at:]
+    segs[0]["scenes"] = hook
     if len(segs) > 2 and segs[1]["kind"] != "song":
         first = segs[1]["scenes"]
         while len(first) > 3 and SLOW_START.search(first[0]["text"]):
@@ -351,6 +355,7 @@ def write_episode(category_id: str, topic: str, band_id: str, minutes: float, la
     _top_up(segments, plan, cat, band_id, lang, float(minutes or 12), source, log)
     return {"title_idea": plan.get("title_idea") or topic, "summary": plan.get("summary", ""),
             "key_words": [str(k) for k in plan.get("key_words", [])][:6], "lesson": plan.get("lesson", ""),
+            "story_question": str(plan.get("story_question") or "").strip()[:90],
             "topic": topic, "category": cat["id"], "age_band": band_id, "language": lang, "segments": segments,
             "outline": plan["segments"], "writer": "ai", "characters": plan["characters"],
             **({"source": {k: v for k, v in source.items() if k != "text"}} if source else {})}
@@ -425,7 +430,7 @@ def rewrite_segments(script: dict, notes: dict[int, str], log=print) -> dict:
     """Rewrite only the segments the Critic flagged (index -> notes)."""
     cat = categories.get(script["category"])
     plan = {"title_idea": script.get("title_idea"), "key_words": script.get("key_words"), "lesson": script.get("lesson"),
-            "characters": script.get("characters") or []}
+            "characters": script.get("characters") or [], "story_question": script.get("story_question", "")}
     outl = script.get("outline") or []
     for i, note in notes.items():
         if i >= len(script["segments"]):

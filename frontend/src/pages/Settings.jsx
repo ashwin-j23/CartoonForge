@@ -288,7 +288,7 @@ export default function Settings() {
 
           <Section id="episodes" title="Episodes" icon="film">
             <Field label={<>Target length <b className="accent">{d.target_minutes} min</b></>}>
-              <input type="range" min={10} max={15} value={d.target_minutes || 12} onChange={ev('target_minutes', Number)} />
+              <input type="range" min={3} max={15} value={d.target_minutes || 4} onChange={ev('target_minutes', Number)} />
             </Field>
             <div className="field">
               <span className="field-label"><span>Default age band</span></span>
@@ -405,15 +405,13 @@ export default function Settings() {
             </Field>
             <div className="wide toggles">
               <Toggle checked={d.shorts_from_episodes} onChange={set('shorts_from_episodes')} label="Cut Shorts from episodes" hint="Automatically make a vertical Short from each published episode." />
-              <Toggle checked={d.compilation_weekly} onChange={set('compilation_weekly')} label="Weekly compilation" hint="Stitch past episodes into a long-form compilation once a week." />
+              <Toggle checked={d.compilation_weekly} onChange={set('compilation_weekly')} label="Compilations" hint="Join the best-watched stories into a long video on the days below." />
             </div>
-            <Field label={<>Compilation length <b className="accent">{d.compilation_minutes ?? 45} min</b></>}>
-              <input type="range" min={20} max={90} step={5} value={d.compilation_minutes ?? 45} onChange={ev('compilation_minutes', Number)} disabled={!d.compilation_weekly} />
+            <Field label={<>Compilation length <b className="accent">{d.compilation_minutes ?? 30} min</b></>}>
+              <input type="range" min={20} max={90} step={5} value={d.compilation_minutes ?? 30} onChange={ev('compilation_minutes', Number)} disabled={!d.compilation_weekly} />
             </Field>
-            <Field label="Compilation day">
-              <select value={d.compilation_weekday ?? 5} onChange={ev('compilation_weekday', Number)} disabled={!d.compilation_weekly}>
-                {DAYS.map((l, i) => <option key={i} value={i}>{l}</option>)}
-              </select>
+            <Field label="Compilation days" hint="Made on Tuesday, Thursday and Saturday.">
+              <span>{(d.compilation_weekdays || []).map((i) => DAYS[i]).join(', ') || 'None'}</span>
             </Field>
           </Section>
 

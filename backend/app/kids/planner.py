@@ -71,6 +71,37 @@ def used_topics() -> set[str]:
     return {t.get("topic", "").lower() for t in get_db().query("topics", limit=2000)}
 
 
+NAME_STOP = set("a an and the of in on to for with at is are be my our your his her hoppy hoppys hop bo bos mimi mimis pip "
+                "pips zuzu zuzus nana owl telling tells story stories time bedtime kids toddlers preschool aesop fable "
+                "folk tale japan africa west short part learn song songs".split())
+
+
+def story_key(title: str) -> frozenset:
+    """The words that make a story itself ('Hoppy and the Mountain Road | Storybook Classics' -> mountain, road)."""
+    import re
+    t = re.split(r"[|(#]", str(title or "").lower())[0].replace("'", "").replace("’", "")
+    return frozenset(w for w in re.findall(r"[a-z]+", t) if w not in NAME_STOP and len(w) > 1)
+
+
+def told_recently(topic: str, skip: str = "", days: int | None = None) -> str | None:
+    """The episode that already told this story in the last `repeat_days` (or has it waiting to go out), else None."""
+    key = story_key(topic)
+    days = int(app_settings().get("repeat_days", 30) if days is None else days)
+    if not key or days <= 0:
+        return None
+    since = (date.today() - timedelta(days=days)).isoformat()
+    rows = get_db().query("episodes", in_={"status": ["planned", "writing", "scripted", "rendering", "review", "approved",
+                                                      "publishing", "published"]}, limit=500, light=True)
+    for e in rows:
+        if e["id"] == skip or e.get("kind", "episode") not in (None, "episode") or e.get("language", "en") != "en":
+            continue
+        if e.get("status") == "published" and str(e.get("published_at") or "") < since:
+            continue
+        if story_key(e.get("topic")) == key:
+            return e["id"]
+    return None
+
+
 def remember(topic: str, category: str, episode_id: str) -> None:
     get_db().insert("topics", {"topic": topic, "category": category, "episode_id": episode_id})
 
@@ -108,7 +139,7 @@ def next_episode(band_id: str | None = None, category_id: str | None = None, top
     when = publish_on or date.today() + timedelta(days=3)
     if not category_id and not topic:
         for ev in upcoming(14, when - timedelta(days=7)):
-            if ev["theme"].lower() not in used and band_id in categories.get(ev["category"])["bands"]:
+            if ev["theme"].lower() not in used and not told_recently(ev["theme"]) and band_id in categories.get(ev["category"])["bands"]:
                 return {"category": ev["category"], "topic": ev["theme"], "age_band": band_id, "why": f"Calendar: {ev['date']}"}
         if random.random() < float(s.get("trend_share", 0.6)):
             from . import trends
@@ -125,7 +156,7 @@ def next_episode(band_id: str | None = None, category_id: str | None = None, top
     cat = categories.get(category_id)
     band_id = _band(band_id, cat)
     if not topic:
-        fresh = [t for t in cat["topics"] if t.lower() not in used]
+        fresh = [t for t in cat["topics"] if t.lower() not in used and not told_recently(t)]
         topic = random.choice(fresh) if fresh else _new_topic(cat, band_id, used)
     return {"category": category_id, "topic": topic, "age_band": band_id, "why": "Balanced mix"}
 

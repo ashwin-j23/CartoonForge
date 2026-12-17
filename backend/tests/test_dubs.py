@@ -166,6 +166,7 @@ def test_daily_upload_limit_pauses_the_channel_without_using_up_tries(monkeypatc
     assert ed["status"] == "planned" and ed["tries"] == 0 and "upload limit" in ed["error"]
     assert dubs.paused()
     monkeypatch.setattr(dubs, "due", lambda: [("e", "es")])
+    monkeypatch.setattr(dubs, "tidy_schedule", lambda log: 0)
     monkeypatch.setattr(dubs, "app_settings", lambda: {})
     assert dubs.run() == []                    # nothing is dubbed (and nothing wasted) until the limit resets
 
@@ -456,8 +457,10 @@ def test_a_thin_dubbed_channel_runs_the_backlog_even_with_dubs_due(monkeypatch):
     monkeypatch.setattr(dubs, "make", lambda *a, **k: {"status": "planned"})
     monkeypatch.setattr(dubs, "upload_shorts", lambda *a: [])
     monkeypatch.setattr(dubs, "short_days", lambda: [("2026-12-06", 2)])
+    monkeypatch.setattr(dubs, "tidy_schedule", lambda log: 0)
+    monkeypatch.setattr(dubs, "stranded", lambda: [])
     ran = []
-    monkeypatch.setattr(dubs, "backlog", lambda b, log: ran.append(1) or ["x:pt:published"])
+    monkeypatch.setattr(dubs, "backlog", lambda b, log, lang=None: ran.append(1) or ["x:pt:published"])
     import app.pipeline as pl
     monkeypatch.setattr(pl, "log", lambda *a, **k: None)
     assert "x:pt:published" in dubs.run(3600) and ran

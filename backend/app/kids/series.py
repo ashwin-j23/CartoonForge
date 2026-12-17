@@ -81,7 +81,12 @@ def take_next() -> dict:
 def plan_one():
     """Create the next book-series episode (called by the planner)."""
     from ..pipeline import create
+    from .planner import told_recently
     src = take_next()
+    for _ in range(10):                                  # a story the channel told this month waits for another time
+        if not told_recently(src["title"]):
+            break
+        src = take_next()
     n, total = src["series"]["index"] + 1, src["series"]["total"]
     return create(source=src, why=f"Book series: {src['book']} — story {n} of {total}")
 

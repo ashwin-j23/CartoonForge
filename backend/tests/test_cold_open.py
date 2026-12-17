@@ -1,4 +1,4 @@
-"""The cold open: something happens, the child is asked, the chorus plays, then straight into the problem."""
+"""The cold open: something happens, the story's question is asked, then straight into the problem."""
 from app.kids import writer
 
 
@@ -7,7 +7,7 @@ def _sc(text, kind="line", spk="hoppy"):
 
 
 def _script():
-    return {"key_words": ["push"], "segments": [
+    return {"key_words": ["push"], "story_question": "Will the wagon ever get out?", "segments": [
         {"kind": "hello", "title": "Go", "set": "road", "scenes": [_sc("Oh no! My wagon is stuck!", spk="bo"),
                                                                    _sc("Can you push with me?", "question"),
                                                                    _sc("Let's get it out!")]},
@@ -20,19 +20,18 @@ def _script():
             _sc("Never stop!", "sing", "mimi")]}]}
 
 
-def test_chorus_plays_right_after_the_question_and_the_story_starts_on_the_problem():
+def test_nothing_is_sung_before_the_story_and_the_story_starts_on_the_problem():
     s = writer.cold_open(writer.cold_open(_script()))                      # safe to run twice
     assert [x["text"] for x in s["segments"][0]["scenes"]] == [
-        "Oh no! My wagon is stuck!", "Can you push with me?", "Push, push, push!", "Never stop!", "Let's get it out!"]
-    assert [x["kind"] for x in s["segments"][0]["scenes"]][2:4] == ["sing", "sing"]
+        "Oh no! My wagon is stuck!", "Can you push with me?", "Let's get it out!"]
     assert s["segments"][1]["scenes"][0]["text"] == "The wheel is deep in the mud!"
 
 
-def test_an_opening_without_a_question_gets_one():
+def test_an_opening_without_a_question_gets_the_storys_question():
     s = _script()
     s["segments"][0]["scenes"].pop(1)
     out = [x for x in writer.cold_open(s)["segments"][0]["scenes"] if x["kind"] == "question"]
-    assert len(out) == 1 and "push" in out[0]["text"]
+    assert [x["text"] for x in out] == ["Will the wagon ever get out?"]
 
 
 def test_template_episode_still_works_with_a_cold_open():
@@ -40,7 +39,7 @@ def test_template_episode_still_works_with_a_cold_open():
     assert s["segments"][0]["kind"] == "hello" and any(x["kind"] == "question" for x in s["segments"][0]["scenes"])
 
 
-def test_cold_open_soundtrack_has_the_chorus_and_stays_short(monkeypatch, tmp_path):
+def test_cold_open_soundtrack_stays_short(monkeypatch, tmp_path):
     import numpy as np
     from app import tts
     from app.render import audio
@@ -50,8 +49,8 @@ def test_cold_open_soundtrack_has_the_chorus_and_stays_short(monkeypatch, tmp_pa
     s = {**writer.cold_open(_script()), "age_band": "preschool", "category": "stories", "topic": "t"}
     snd = audio.build(s, {}, tmp_path / "a.wav", 24, lambda m: None)
     hello = snd["segments"][0]
-    assert hello["end"] - hello["start"] < 13
-    assert [x["sing"] for x in snd["scenes"] if x["seg"] == 0] == [False, False, True, True, False]
+    assert hello["end"] - hello["start"] < 9
+    assert [x["sing"] for x in snd["scenes"] if x["seg"] == 0] == [False, False, False]
     assert len(snd["song_regions"]) == 1 and snd["song_regions"][0]["start"] > hello["end"]   # Shorts are cut from the real song
 
 

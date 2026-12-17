@@ -394,6 +394,12 @@ def trim_opening(local: Path, timeline: list[dict], desc: str) -> tuple[Path, st
     return out, "\n\n".join(paras), cut
 
 
+def _already_out(ep: dict) -> str | None:
+    """A published episode of the same story from the last `repeat_days` days."""
+    twin = planner.told_recently(ep.get("topic"), skip=ep["id"])
+    return twin if twin and (get_db().get("episodes", twin) or {}).get("status") == "published" else None
+
+
 def publish(eid: str, force: bool = False) -> dict:
     db = get_db()
     s = app_settings()
@@ -403,6 +409,12 @@ def publish(eid: str, force: bool = False) -> dict:
     if not ep:
         return db.get("episodes", eid)
     from .publish import youtube
+    if ep.get("kind") in (None, "episode") and not force and not ep.get("edition_of"):   # last check before it goes up
+        twin = _already_out(ep)
+        if twin:
+            log(f"Not uploaded: '{ep.get('topic')}' already went out this month ({twin}); one upload per story", "warn", eid)
+            return db.update("episodes", eid, {"status": "rejected", "publish_at": None,
+                                               "error": f"The same story is already on the channel ({twin})"})
     local = None
     try:
         meta = ep.get("meta") or {}
@@ -555,14 +567,16 @@ def _short_cuts(p: dict) -> list[tuple[float, float, bool]]:
 
 
 def shorts_wanted(parent_id: str) -> int:
-    """Shorts to cut from a newly published episode so the channel posts about `shorts_per_week`:
-    1-4 per episode (two long episodes a week -> about a Short a day). Shorts are the channel's discovery engine."""
+    """Shorts to cut from a newly published episode: `shorts_per_story` (1) less what the story already has, within
+    `shorts_per_week`. Several Shorts of one story read as duplicates and split its views."""
     week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
     others = [e for e in get_db().query("episodes", eq={"kind": "short"}, gte={"created_at": week}, limit=50)
               if e.get("parent_id") != parent_id]
+    have = len(get_db().query("episodes", eq={"kind": "short", "parent_id": parent_id}, limit=50))
     parent = get_db().get("episodes", parent_id) or {}
     distinct = len(_short_cuts(parent)) if parent.get("timeline") or parent.get("song_regions") else 4
-    return max(1, min(4, distinct, int(app_settings().get("shorts_per_week", 7)) - len(others)))   # never a repeat clip
+    per_story = int(app_settings().get("shorts_per_story", 1)) - have
+    return max(0, min(per_story, distinct, int(app_settings().get("shorts_per_week", 7)) - len(others)))   # never a repeat clip
 
 
 def _short_record(p: dict, out: Path, n: int, song: bool, dur: float, source: str = "Cut from approved episode") -> dict:
@@ -626,14 +640,16 @@ CATALOGUE_KINDS = ("song", "movement", "game", "story", "explore", "learn")   # 
 def catalogue_short(at: datetime, log_=None) -> dict | None:
     """A Short from an episode that is already live (its stored copy is only a 540p preview): the one segment is drawn
     again in 1080p from the script (its song first: the sing-along Shorts were the hits), cut vertical and booked at
-    `at`. Most-watched episodes first; an episode gives at most one Short a week, a different segment each time
-    (its earlier Shorts are counted, so no clip repeats)."""
+    `at`. Most-watched episodes first, only stories that have fewer than `shorts_per_story` Shorts."""
     import copy
     from .render import episode as epr
     db = get_db()
     s = app_settings()
     since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")   # a week between its Shorts
-    recent = {e.get("parent_id") for e in db.query("episodes", eq={"kind": "short"}, gte={"created_at": since}, limit=500)}
+    shorts = db.query("episodes", eq={"kind": "short"}, limit=1000, light=True)
+    recent = {e.get("parent_id") for e in shorts if str(e.get("created_at") or "") >= since}
+    per_story = int(s.get("shorts_per_story", 1))
+    recent |= {p for p in {e.get("parent_id") for e in shorts} if sum(e.get("parent_id") == p for e in shorts) >= per_story}
     pool = [e for e in db.query("episodes", eq={"status": "published"}, limit=500)
             if e.get("kind", "episode") == "episode" and e.get("script") and e["id"] not in recent
             and e.get("language", "en") == s.get("language", "en")]
@@ -722,8 +738,8 @@ def instagram_reels(max_n: int = 2) -> list[str]:
 
 
 def daily_minimum(days: int = 3, budget_s: float = 1800) -> list[str]:
-    """The main channel posts at least `daily_min_videos` (3) a day: for today and the next days, count the episodes,
-    compilations and Shorts that go live; any day short of it gets catalogue Shorts (at most 3 a day in all)."""
+    """The main channel posts at least `daily_min_videos` (2) a day: for today and the next days, count the episodes,
+    compilations and Shorts that go live; any day short of it gets a catalogue Short of a story that has none."""
     s = app_settings()
     want = int(s.get("daily_min_videos", 3))
     if not want:
@@ -757,54 +773,10 @@ def daily_minimum(days: int = 3, budget_s: float = 1800) -> list[str]:
     return made
 
 
-def make_compilation(minutes: int | None = None) -> dict:
-    """Best published episodes back to back (parents leave long videos playing = watch time)."""
-    from .render import episode as epr
-    s = app_settings()
-    target = (minutes or int(s.get("compilation_minutes", 45))) * 60
-    db = get_db()
-    eps = [e for e in db.query("episodes", eq={"status": "published"}, limit=200)
-           if e.get("kind", "episode") == "episode" and e.get("video_url") and not e.get("archived")]
-    if len(eps) < 2:
-        raise ValueError("Need at least 2 published episodes for a compilation")
-    eps.sort(key=lambda e: ((e.get("stats") or {}).get("avg_pct", 0), (e.get("stats") or {}).get("views", 0)), reverse=True)
-    picked, total = [], 0.0
-    for e in eps:
-        if total >= target:
-            break
-        picked.append(e)
-        total += e.get("duration") or 600
-    work = config.WORK_DIR / f"comp-{int(time.time())}"
-    work.mkdir(parents=True, exist_ok=True)
-    try:
-        files = [storage.fetch(e["video_url"]) for e in picked]
-        out = epr.compile_videos(files, work / "compilation.mp4")
-        url = storage.put(out, f"compilations/{out.parent.name}.mp4", "video/mp4")
-        name = s.get("channel_name", "Croakaboo")
-        rows, t = [], 0.0
-        for e in picked:
-            rows.append(f"{int(t) // 60}:{int(t) % 60:02d} {(e.get('meta') or {}).get('title', e['topic'])[:60]}")
-            t += e.get("duration") or 600
-        cats = sorted({categories.get(e["category"])["name"] for e in picked})[:3]
-        title = f"{int(total // 60)} Minutes of Learning Songs & Stories for Kids | {', '.join(cats)} | {name}"[:100]
-        desc = (f"{int(total // 60)} minutes of calm, happy learning with Pip, Mimi, Bo, Zuzu and Nana Owl.\n\n"
-                f"👉 Grown-ups: subscribe to {name} for new episodes every week!\n\nEpisodes:\n" + "\n".join(rows))
-        thumb_url = picked[0].get("thumb_url")
-        ep = db.insert("episodes", {
-            "kind": "compilation", "status": "review", "category": picked[0]["category"], "topic": title,
-            "age_band": picked[0]["age_band"], "language": picked[0].get("language", "en"),
-            "meta": {"title": title, "description": desc, "tags": ["kids songs", "learning videos for kids", "compilation",
-                                                                   "toddler learning", "preschool", name],
-                     "category_id": "27", "playlist": f"⭐ Long Videos | {name}"},
-            "video_url": url, "thumb_url": thumb_url, "duration": round(total, 1), "parts": [e["id"] for e in picked],
-            "timeline": [], "editions": {}, "safety": {"ok": True, "issues": []},
-            "qa": {"ok": True, "checks": [{"name": "Built from published episodes", "ok": True, "detail": f"{len(picked)} episodes"}]}})
-        log(f"Compilation ready: {len(picked)} episodes, {total / 60:.0f} min", ep=ep["id"])
-        if s.get("autopilot"):
-            ep = approve(ep["id"], None)
-        return ep
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+def make_compilation(theme: str | None = None) -> dict:
+    """A long video of the best episodes, drawn again in full quality and uploaded (compilations.py)."""
+    from . import compilations
+    return compilations.make(theme)
 
 
 def make_edition(eid: str, lang: str) -> dict:
@@ -972,24 +944,6 @@ def _keep_full():
         create(why="Autopilot: keeping two days of episodes ready")
 
 
-def _weekly_compilation():
-    s = app_settings()
-    if not s.get("compilation_weekly", True):
-        return
-    now = datetime.now(ZoneInfo(s.get("timezone") or "UTC"))
-    if now.weekday() != int(s.get("compilation_weekday", 5)):
-        return
-    db = get_db()
-    key = f"compilation_{now.date().isoformat()}"
-    if db.get_setting(key):
-        return
-    db.set_setting(key, True)
-    try:
-        make_compilation()
-    except ValueError as e:
-        log(f"No compilation this week: {e}", "info")
-
-
 def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
     """One heartbeat. Safe to run from several places: every state change is an atomic claim."""
     if not _lock.acquire(blocking=False):
@@ -1016,7 +970,7 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
             out["approved"] = automation.auto_approve()
             out["auto_review"] = automation.auto_review()
             out["published"] += publish_due()
-            try:                                   # at least 3 videos every day on the main channel
+            try:                                   # at least `daily_min_videos` every day on the main channel
                 out["daily_min"] = daily_minimum(budget_s=max(600, min(2400, budget_s - (time.time() - t0))))
             except Exception as e:  # noqa: BLE001
                 out["daily_min"] = f"skipped: {str(e)[:120]}"
@@ -1085,8 +1039,6 @@ def tick(render_work: bool = True, budget_s: int = 2700) -> dict:
             out["storage"] = janitor.maintain()
         except Exception as e:  # noqa: BLE001
             out["storage"] = f"skipped: {str(e)[:120]}"
-        if render_work:
-            _weekly_compilation()
         return out
     finally:
         _lock.release()

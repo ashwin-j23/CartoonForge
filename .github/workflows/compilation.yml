@@ -1,0 +1,57 @@
+# Long compilations: the best-watched episodes of one theme drawn again in 1080p, joined and uploaded (app/compilations.py).
+# Takes 1-4 hours, so it has its own job. Run it by hand with a theme (bedtime, stories, learning) for one on any day.
+name: compilation
+
+on:
+  schedule:
+    - cron: "41 7 * * 2,4,6"
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: "bedtime, stories or learning (empty = the next one, only on a compilation day)"
+        required: false
+        default: ""
+
+concurrency:
+  group: cartoonforge-compilation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  compilation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      ENV: production
+      DATA_DIR: ${{ github.workspace }}/.data
+      RENDER_WORKERS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check config
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then echo "::error::Add SUPABASE_URL and SUPABASE_SERVICE_KEY secrets"; exit 1; fi
+          if [ ${#SECRET_KEY} -lt 32 ]; then echo "::error::Add SECRET_KEY (same as the server)"; exit 1; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements-render.txt
+      - name: Install ffmpeg + fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core > /dev/null
+      - name: Install deps
+        run: pip install -r backend/requirements-render.txt
+      - name: Cache voice model (Kokoro ~350 MB)
+        uses: actions/cache@v4
+        with:
+          path: .data/models
+          key: kokoro-v1.0
+      - name: Make the compilation
+        working-directory: backend
+        env:
+          THEME: ${{ inputs.theme }}
+        run: python -m app.worker compilation "$THEME"

@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -34,13 +35,30 @@ def token() -> str:
     return secret(TOKEN)
 
 
+def _turn(ep: dict, s: dict) -> list[str]:
+    """The languages this episode is dubbed into: `dub_focus` (the language that finds viewers) plus ONE other, in turn
+    from episode to episode. A language the episode already has counts as its turn. No focus set: every language."""
+    langs, focus = list(s.get("editions") or []), s.get("dub_focus")
+    if not focus or focus not in langs:
+        return langs
+    rest = [lg for lg in langs if lg != focus]
+    have = any(((ep.get("editions") or {}).get(lg) or {}).get("status") == "published" for lg in rest)
+    return [focus] + ([rest[zlib.crc32(str(ep.get("id")).encode()) % len(rest)]] if rest and not have else [])
+
+
+def day_language(day, s: dict) -> str | None:
+    """The one language the dubbed channel posts on this date (`dub_days`, Monday first); None = any."""
+    days = s.get("dub_days") or []
+    return days[day.weekday()] if len(days) == 7 else None
+
+
 def wanted(ep: dict, s: dict | None = None) -> list[str]:
     """Languages this episode still has to be dubbed into."""
     if ep.get("kind", "episode") not in (None, "episode") or ep.get("language", "en") != "en" or ep.get("edition_of"):
         return []
     s = s or app_settings()
     eds = ep.get("editions") or {}
-    langs = list(s.get("editions") or []) + [lg for lg, e in eds.items() if e.get("status") == "planned"]
+    langs = _turn(ep, s) + [lg for lg, e in eds.items() if e.get("status") == "planned"]
     out = []
     for lg in dict.fromkeys(langs):
         e = eds.get(lg) or {}
@@ -51,11 +69,25 @@ def wanted(ep: dict, s: dict | None = None) -> list[str]:
 
 
 def keep_picture(ep: dict) -> bool:
-    """The full-quality picture is still needed (the cleanup must not shrink it yet): for at most 10 days."""
+    """The full-quality picture is still needed (the cleanup must not shrink it yet): until 10 days after it was drawn or
+    4 days after the episode goes live, whichever is later (dubs start LEAD_DAYS before that day)."""
     if not token() or ep.get("archived") or not wanted(ep):
         return False
-    at = _parse(ep.get("rendered_at"))
-    return bool(at and datetime.now(timezone.utc) - at < timedelta(days=10))
+    at, live, now = _parse(ep.get("rendered_at")), live_at(ep), datetime.now(timezone.utc)
+    return bool(at and (now - at < timedelta(days=10) or (live and now - live < timedelta(days=4))))
+
+
+def stranded(rows: list[dict] | None = None) -> list[dict]:
+    """Episodes with dubs still waiting whose full picture is already gone: due() can't use them any more, so their
+    picture has to be drawn again. Soonest live first."""
+    rows = rows if rows is not None else get_db().query("episodes", eq={"status": "published"}, limit=500)
+    out = [e for e in rows if e.get("archived") and e.get("script") and e.get("timeline") and waiting_langs(e)]
+    return sorted(out, key=lambda e: str(live_at(e)))
+
+
+def waiting_langs(ep: dict) -> list[str]:
+    return [lg for lg, ed in (ep.get("editions") or {}).items() if isinstance(ed, dict) and ed.get("status") == "planned"
+            and lg in languages.LANGS and int(ed.get("tries") or 0) < MAX_TRIES]
 
 
 
@@ -193,8 +225,8 @@ def thumb(ep: dict, lang: str, out: Path) -> Path:
 
 
 # ---------------------------------------------------------------- schedule
-def next_slot(rows: list[dict], after: datetime, booked: set | None = None) -> str:
-    """The dubbed channel's next free time (dub_times every day), never before the English episode.
+def next_slot(rows: list[dict], after: datetime, booked: set | None = None, lang: str = "") -> str:
+    """The dubbed channel's next free time (dub_times, on a day that posts `lang`), never before the English episode.
     `booked`: extra times (ISO, to the minute) to treat as taken."""
     s = app_settings()
     tz = ZoneInfo(s.get("timezone") or "UTC")
@@ -202,7 +234,10 @@ def next_slot(rows: list[dict], after: datetime, booked: set | None = None) -> s
         {str(((e or {}).get("short") or {}).get("publish_at"))[:16] for r in rows for e in (r.get("editions") or {}).values()
          if isinstance(e, dict)} | set(booked or ())
     start = max(after, datetime.now(timezone.utc)) + timedelta(hours=1)
-    for d in range(200):
+    for d in range(400):
+        one = day_language((start.astimezone(tz) + timedelta(days=d)).date(), s)
+        if lang and one and one != lang and lang in s["dub_days"]:
+            continue
         for tm in sorted(s.get("dub_times") or ["09:00", "17:00"]):
             hh, mm = (int(x) for x in tm.split(":"))
             t = (start.astimezone(tz) + timedelta(days=d)).replace(hour=hh, minute=mm, second=0, microsecond=0).astimezone(timezone.utc)
@@ -210,6 +245,89 @@ def next_slot(rows: list[dict], after: datetime, booked: set | None = None) -> s
             if t > start and iso[:16] not in taken:
                 return iso
     raise RuntimeError("No free time on the dubbed channel")
+
+
+# ---------------------------------------------------------------- one language a day for what is already uploaded
+MOVES_A_DAY = 60       # 50 quota units each, of the 10,000 both channels share
+
+
+def _planned_times() -> set[str]:
+    return {str(x["to"])[:16] for x in (get_db().get_setting("dub_plan") or {}).get("moves", []) if x.get("to")}
+
+
+def plan_schedule(rows: list[dict], s: dict, now: datetime | None = None) -> list[dict]:
+    """The changes that put the uploads still waiting on YouTube on their language's days, soonest first:
+    {episode, lang, kind, id, from, to}. Each language keeps its own order; a dub never goes out before its English
+    episode. With `dub_shorts` off a waiting Short loses its date (`to` None) and stays private."""
+    now = now or datetime.now(timezone.utc)
+    tz, soon = ZoneInfo(s.get("timezone") or "UTC"), now + timedelta(hours=3)
+    dubs_, moves = [], []
+    for e in rows:
+        for lg, ed in (e.get("editions") or {}).items():
+            if not isinstance(ed, dict):
+                continue
+            for kind, x in (("dub", ed), ("short", ed.get("short") or {})):
+                at, vid = _parse(x.get("publish_at")), (x.get("youtube") or {}).get("id")
+                if x.get("status") != "published" or not vid or not at or at <= soon:
+                    continue
+                it = {"episode": e["id"], "lang": lg, "kind": kind, "id": vid, "from": x["publish_at"]}
+                if kind == "short" and not s.get("dub_shorts", True):
+                    moves.append({**it, "to": None})
+                else:
+                    dubs_.append({**it, "after": live_at(e)})
+    ok = lambda it: day_language(_parse(it["from"]).astimezone(tz).date(), s) in (None, it["lang"]) \
+        and _parse(it["from"]).astimezone(tz).strftime("%H:%M") in (s.get("dub_times") or [])          # noqa: E731
+    if not all(ok(it) for it in dubs_):
+        taken: set[str] = set()
+        for it in sorted(dubs_, key=lambda i: _parse(i["from"])):
+            after = max(soon, it["after"] or soon)
+            to = next_slot([], after - timedelta(hours=1), taken, lang=it["lang"])
+            taken.add(to[:16])
+            if to[:16] != _parse(it["from"]).isoformat()[:16]:
+                moves.append({k: v for k, v in it.items() if k != "after"} | {"to": to})
+    return sorted(moves, key=lambda m: _parse(m["from"]))
+
+
+def tidy_schedule(log=print, limit: int = MOVES_A_DAY) -> int:
+    """Carry out plan_schedule() on YouTube, at most `limit` changes a day (quota). The plan is kept between runs."""
+    from .publish import youtube
+    db, s = get_db(), app_settings()
+    if not token():
+        return 0
+    plan = db.get_setting("dub_plan") or {}
+    if not plan.get("moves"):
+        rows = db.query("episodes", in_={"status": ["approved", "published"]}, limit=1000, light=True)
+        plan = {"moves": plan_schedule(rows, s)}
+        if not plan["moves"]:
+            return 0
+        log(f"Dubbed channel: {len(plan['moves'])} waiting uploads change to one language a day, {limit} a day")
+    today = datetime.now(timezone.utc).date().isoformat()
+    used = int(plan.get("used") or 0) if plan.get("day") == today else 0
+    moves, done = list(plan["moves"]), 0
+    try:
+        while moves and used < limit:
+            m = moves[0]
+            ed = ((db.get("episodes", m["episode"]) or {}).get("editions") or {}).get(m["lang"]) or {}
+            x = ed if m["kind"] == "dub" else (ed.get("short") or {})
+            gone = _parse(m["from"]) <= datetime.now(timezone.utc) + timedelta(minutes=20)        # public by now: leave it
+            late = m["to"] and _parse(m["to"]) <= datetime.now(timezone.utc) + timedelta(minutes=20)
+            if (x.get("youtube") or {}).get("id") == m["id"] and x.get("publish_at") == m["from"] and not gone and not late:
+                if m["to"]:
+                    youtube.update_video(m["id"], token(), publish_at=m["to"].replace("+00:00", "Z"))
+                    _save(m["episode"], m["lang"], {"publish_at": m["to"], "published_at": m["to"]} if m["kind"] == "dub"
+                          else {"short": {**x, "publish_at": m["to"]}})
+                else:
+                    youtube.update_video(m["id"], token(), privacy="private")
+                    _save(m["episode"], m["lang"], {"short": {**x, "status": "parked", "publish_at": None, "was": m["from"]}})
+                used += 1
+                done += 1
+            moves.pop(0)
+            db.set_setting("dub_plan", {"moves": moves, "day": today, "used": used})
+    except Exception as e:  # noqa: BLE001  (quota or sign-in: the rest waits for the next run)
+        log(f"Dubbed channel schedule: {len(moves)} changes wait for the next run ({str(e)[:140]})")
+    if done:
+        log(f"Dubbed channel: {done} waiting uploads rescheduled (one language a day), {len(moves)} to go")
+    return done
 
 
 def _save(eid: str, lang: str, patch: dict) -> dict:
@@ -242,7 +360,7 @@ def make(eid: str, lang: str, picture: Path | None = None, log=print, base: dict
         meta = dub_meta(ep, lang, script)
         th = thumb(ep, lang, work / "thumb.jpg")
         rows = db.query("episodes", in_={"status": ["approved", "published"]}, limit=500, light=True)
-        when = next_slot(rows, live_at(ep) or datetime.now(timezone.utc))
+        when = next_slot(rows, live_at(ep) or datetime.now(timezone.utc), _planned_times(), lang=lang)
         res = youtube.upload(video, meta["title"], meta["description"], meta["tags"], "private", th, lang, None, token(),
                              (ep.get("meta") or {}).get("category_id", "27"), made_for_kids=True,
                              synthetic=bool(app_settings().get("ai_disclosure")), publish_at=when.replace("+00:00", "Z"))
@@ -387,11 +505,10 @@ def _order(langs: list[str]) -> list[str]:
     return sorted(langs, key=lambda lg: BACKLOG_LANGS.index(lg) if lg in BACKLOG_LANGS else len(BACKLOG_LANGS))
 
 
-def backlog(budget_s: float, log=print) -> list[str]:
+def backlog(budget_s: float, log=print, lang: str | None = None, queue: list[dict] | None = None) -> list[str]:
     """One older episode per run: its stored copy is only a 540p preview, so the picture is drawn again in 1080p from
     the stored script (the long greeting left out, the new first seconds), every missing language is dubbed from it,
-    then the picture is deleted. Nothing is stored. Backlog dubs get no Short: the daily upload limit goes to the
-    long dubs (watch time)."""
+    then the picture is deleted. Nothing is stored. With `lang` only that language is dubbed (the day that needs it)."""
     import copy
     from .kids import writer
     from .pipeline import palette_for
@@ -401,7 +518,14 @@ def backlog(budget_s: float, log=print) -> list[str]:
     db = get_db()
     claim = db.get_setting("dub_backlog_claim") or {}
     busy = claim.get("episode") if float(claim.get("until") or 0) > time.time() else None   # another worker has it
-    q = [e for e in backlog_queue() if e["id"] != busy]
+    if queue is not None:                                          # dubs left waiting when their picture was deleted
+        q = queue
+    elif lang:                                                     # whatever the episode's turn was, this day needs `lang`
+        q = backlog_queue(s={**app_settings(), "dub_focus": "", "editions": [lang]})
+        q = [e for e in q if lang in wanted(e, {"editions": [lang]})]
+    else:
+        q = backlog_queue()
+    q = [e for e in q if e["id"] != busy]
     if not q:
         return []
     ep, t0, s, done = q[0], time.time(), app_settings(), []
@@ -426,7 +550,7 @@ def backlog(budget_s: float, log=print) -> list[str]:
         log(f"Dub backlog: drawing '{(ep.get('meta') or {}).get('title', ep.get('topic', ''))[:60]}' again in 1080p for its dubs", ep["id"])
         r = epr.render(sc, rs, work, lambda m: None)
         base = {"script": sc, "timeline": r["segments"]}
-        for lg in _order(wanted(ep, s)):
+        for lg in _order(waiting_langs(ep)) if queue is not None else [lang] if lang else _order(wanted(ep, s)):
             if paused() or time.time() - t0 > budget_s - 420:
                 break
             ed = make(ep["id"], lg, r["video"], log=lambda m, e=ep["id"]: log(m, e), base=base,
@@ -441,6 +565,17 @@ def backlog(budget_s: float, log=print) -> list[str]:
     return done
 
 
+def _ai_back(left_s: float) -> bool:
+    """The AI translators rest about 10 minutes after a rate limit. Wait for the first one to come back (True) instead of
+    failing every dub of the episode in the same minute; not when there is too little time left, or the budget is used."""
+    from .llm import router
+    wait = router.busy_until() - time.time()
+    if not 0 < wait < 900 or wait + 600 > left_s:
+        return False
+    time.sleep(wait + 5)
+    return True
+
+
 def run(budget_s: float = 3600) -> list[str]:
     """Worker step: dub what is due until the time is used up."""
     from .pipeline import log
@@ -448,29 +583,42 @@ def run(budget_s: float = 3600) -> list[str]:
     if app_settings().get("kill_switch"):
         return done
     done += [f"{v}:stuck-removed" for v in clear_stuck(lambda m: log(m))]
+    n = tidy_schedule(lambda m: log(m))
+    done += [f"{n}:rescheduled"] if n else []
     if paused():
         return done
     for eid, lang in due():
         if time.time() - t0 > budget_s or paused():
             break
-        ed = make(eid, lang, log=lambda m, e=eid: log(m, ep=e) if "dub" in m.lower() else None)
+        say = lambda m, e=eid: log(m, ep=e) if "dub" in m.lower() else None   # noqa: E731
+        ed = make(eid, lang, log=say)
+        if str(ed.get("error") or "").startswith("Waiting: the AI translator") and _ai_back(budget_s - (time.time() - t0)):
+            ed = make(eid, lang, log=say)
         done.append(f"{eid}:{lang}:{ed['status']}")
     if time.time() - t0 < budget_s and not paused():
         done += upload_shorts(budget_s - (time.time() - t0), lambda m: log(m))
+    left = stranded() if time.time() - t0 < budget_s and not paused() else []
+    if left:
+        done += backlog(budget_s - (time.time() - t0), lambda m, e=None: log(m, ep=e), queue=left)
     thin = short_days()
     for day, n in thin:
-        log(f"Dubbed channel: {day} has only {n} of {int(app_settings().get('daily_min_videos', 3))} videos so far; "
+        log(f"Dubbed channel: {day} has only {n} of {_day_min(app_settings())} videos so far; "
             "dubbing older episodes to fill it", level="warn")
-    if time.time() - t0 < budget_s and not paused() and (thin or not due()):
-        done += backlog(budget_s - (time.time() - t0), lambda m, e=None: log(m, ep=e))
+    if time.time() - t0 < budget_s and not paused() and thin:      # only to fill an empty day, never in bulk
+        one = day_language(datetime.fromisoformat(thin[0][0]).date(), app_settings())
+        done += backlog(budget_s - (time.time() - t0), lambda m, e=None: log(m, ep=e), lang=one)
     return done
 
 
+def _day_min(s: dict) -> int:
+    return int(s.get("dub_min_videos", s.get("daily_min_videos", 3)))
+
+
 def short_days(rows: list[dict] | None = None, days: int = 3) -> list[tuple[str, int]]:
-    """Days (today and the next ones, channel time) when the dubbed channel has fewer than `daily_min_videos` (3)
+    """Days (today and the next ones, channel time) when the dubbed channel has fewer than `dub_min_videos`
     dubs and Shorts going live. A Short already cut but not yet uploaded counts: it is given a slot on upload."""
     s = app_settings()
-    want = int(s.get("daily_min_videos", 3))
+    want = _day_min(s)
     if not token() or not want:
         return []
     tz = ZoneInfo(s.get("timezone") or "UTC")
@@ -485,7 +633,7 @@ def short_days(rows: list[dict] | None = None, days: int = 3) -> list[tuple[str,
                 w = _parse(x.get("publish_at")) if x.get("status") == "published" else None
                 if w:
                     count[w.astimezone(tz).date()] = count.get(w.astimezone(tz).date(), 0) + 1
-                elif x is not ed and x.get("status") == "planned" and x.get("video_url"):
+                elif x is not ed and x.get("status") == "planned" and x.get("video_url") and s.get("dub_shorts", True):
                     waiting += 1
     out = []
     today = datetime.now(tz).date()
@@ -526,7 +674,9 @@ def items(rows: list[dict], s: dict | None = None) -> list[dict]:
                 "created_at": e.get("created_at"), "category": e.get("category"), "age_band": e.get("age_band"),
                 "duration": e.get("duration"), "thumb_url": e.get("thumb_url"), "youtube": ed.get("youtube"),
                 "url": (ed.get("youtube") or {}).get("url"), "views": (ed.get("stats") or {}).get("views"),
-                "likes": (ed.get("stats") or {}).get("likes"), "error": ed.get("error"), "tries": ed.get("tries"),
+                "likes": (ed.get("stats") or {}).get("likes"), "error": (
+                    "Waiting: its picture is drawn again for the dub in the next worker run"
+                    if e.get("archived") and lg in waiting_langs(e) else ed.get("error")), "tries": ed.get("tries"),
                 "progress": {"stage": "dubbing", "pct": 50} if st == "rendering" else None,
                 "parent_live_at": (live_at(e) or datetime.now(timezone.utc)).isoformat(timespec="seconds")})
             sh = ed.get("short") or {}
@@ -642,7 +792,7 @@ def _title_of(ep: dict, lang: str) -> str:
 def upload_shorts(budget_s: float = 600, log=print) -> list[str]:
     """Send the stored dub Shorts to the dubbed channel: each after its language's dub, in the next free slot."""
     from .publish import youtube
-    if not token() or paused():
+    if not token() or paused() or not app_settings().get("dub_shorts", True):
         return []
     db, done, t0 = get_db(), [], time.time()
     rows = db.query("episodes", in_={"status": ["approved", "published"]}, limit=300, light=True)
@@ -658,7 +808,7 @@ def upload_shorts(budget_s: float = 600, log=print) -> list[str]:
             f = storage.fetch(sh["video_url"])
             after = _parse(ed.get("publish_at")) or datetime.now(timezone.utc)
             when = next_slot(db.query("episodes", in_={"status": ["approved", "published"]}, limit=500, light=True),
-                             after + timedelta(hours=12))
+                             after + timedelta(hours=12), lang=lg)
             desc = (f"{SING.get(lg, '')} 🎵\n\n{(ed.get('youtube') or {}).get('url', '')}\n\n"
                     f"{languages.LANGS[lg][1]} · {channel_name()}\n\n{TAGS.get(lg, '')} #Croakaboo #shorts").strip()
             s = app_settings()

@@ -33,7 +33,7 @@ DEFAULTS: dict = {
     "variety_max": 0.32,                  # block a script whose lines overlap > 32% with a recent one (inauthentic-content guard)
     "human_voices": False,                # English lines in human-sounding Gemini voices (GEMINI_API_KEY with billing; Kokoro if it fails)
     "ai_backgrounds": False,              # illustrated backgrounds from an AI image model (Gemini or OpenAI key; ~$0.04 each)
-    "target_minutes": 7,                  # 6-8 minutes: the best video is 7.5 min; long ones lost viewers early
+    "target_minutes": 4,                  # 3-5 minutes until average view % passes 30 (17 Dec review: 4-9% of 6-8 min watched)
     "age_band": "preschool",              # default audience: toddler | preschool | early | big (see kids/psychology.py)
     "category_mix": {"feelings": 1.8, "stories": 1.8, "bedtime": 1.6},   # what won: sharing stories, fables, bedtime
     "youtube_privacy": "public",
@@ -42,8 +42,11 @@ DEFAULTS: dict = {
     "ai_disclosure": False,               # YouTube's synthetic-media label (needed only for realistic content)
     "localize_languages": ["es", "hi", "pt", "fr", "ar", "id", "de", "ja", "ru", "ta", "zh-Hans", "ko"],
     "editions": ["es", "hi", "id", "pt"],  # languages every episode is dubbed into, for the dubbed channel (dubs.py)
-    "dub_times": ["07:00", "09:00", "12:00", "15:00", "17:00", "20:00"],      # when dubs go live on the dubbed channel (channel time zone), one per slot
-    "dub_shorts": True,                   # a Short from each dub's song, uploaded to the dubbed channel after the dub
+    "dub_times": ["07:00", "12:00", "17:00"],      # when dubs go live on the dubbed channel (channel time zone), one per slot
+    "dub_days": ["id", "es", "id", "pt", "id", "hi", "id"],   # the dubbed channel's ONE language per weekday, Monday first ([] = mixed)
+    "dub_focus": "id",                    # every episode is dubbed into this language, plus one other language in turn ("" = all)
+    "dub_min_videos": 1,                  # older episodes are dubbed only when a coming day has fewer dubs than this
+    "dub_shorts": False,                  # dub Shorts: off (44 of them brought 27 views by 17 Dec; one upload per story)
     "dub_shorts_made_for_kids": True,     # owner, Nov 28: World Shorts are made for kids (COPPA research); English Shorts keep shorts_made_for_kids
     "voices": {},                         # character id -> voice override (empty = cast defaults)
     "voice_rate": "-4%",                  # a touch slower than adult narration
@@ -80,14 +83,17 @@ DEFAULTS: dict = {
     "cta_line": "Grown-ups, tap subscribe so we can play again soon!",
     "shorts_from_episodes": True,         # every episode's song becomes a vertical Short (discovery)
     "shorts_per_week": 14,                # about two Shorts a day, cut from the week's episodes (song first, then lively bits)
-    "daily_min_videos": 3,                # main channel: episodes + Shorts + compilations going live each day, at least
+    "daily_min_videos": 2,                # main channel: episodes + Shorts + compilations going live each day, at least
+    "shorts_per_story": 1,                # one Short per story, ever: more of them read as duplicates (17 Dec review)
+    "repeat_days": 30,                    # the same story is not uploaded again within this many days
+    "thumb_style": "face",                # every thumbnail: one big face + the same frame ("auto" = the optimizer tests layouts)
     "shorts_per_day": 2,                  # Shorts on one day at most (each gets hours of the feed's test to itself)
     "book_series": False,                 # automatic book series: next story of a book each day (app/kids/series.py)
     "book_series_per_day": 1,             # how many of the daily episodes come from the book series
     "opening_jingle": False,              # False = open straight on the hook line (no logo/title card at the top)
-    "compilation_weekly": True,           # weekly long compilation of the best episodes (watch time)
-    "compilation_minutes": 25,            # 20-30 min of the best episodes: TV families play it through
-    "compilation_weekday": 5,             # 5 = Saturday (weekend family viewing)                  # 0.667 = 1280x720 render (2.2x faster)
+    "compilation_weekly": True,           # long compilations of the best episodes (compilations.py, its own GitHub job)
+    "compilation_minutes": 30,            # minutes of story in each
+    "compilation_weekdays": [1, 3, 5],    # Tuesday, Thursday, Saturday
 }
 
 _cache: dict = {"t": 0.0, "app": None, "secrets": None}

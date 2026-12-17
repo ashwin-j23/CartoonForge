@@ -20,7 +20,7 @@ from ..settings import app_settings
 
 ARMS = {
     "pace": ["calm", "lively", "rapid"],
-    "minutes": [6, 7, 8],                              # short episodes finish; the 7.5-min one won
+    "minutes": [3, 4, 5],                              # short episodes finish (17 Dec review); longer again above 30% watched
     "thumb": ["face", "object", "duo"],
     "title": ["search", "character", "question"],
     "style": ["classic", "storybook", "paper", "comic", "pixel", "anime", "ps2", "risograph"],
@@ -98,7 +98,7 @@ def variant(band: str = "preschool") -> dict:
         style_fixed = "auto"
     v = {"pace": choose("pace", s.get("pace")), "minutes": int(choose("minutes", str(int(s["target_minutes"]))
                                                                        if not s.get("optimizer", True) else None)),
-         "thumb": choose("thumb"), "title": choose("title"),
+         "thumb": choose("thumb", s.get("thumb_style")), "title": choose("title"),
          "style": choose("style", style_fixed if style_fixed != "auto" else None, for_band(band))}
     return v
 

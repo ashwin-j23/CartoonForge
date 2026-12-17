@@ -8,7 +8,7 @@ from __future__ import annotations
 
 # segment kinds understood by the writer + renderer
 SEGMENT_KINDS = {
-    "hello": "Cold open, ~10 s: something happens (the story's problem), Hoppy asks the child one thing, the song's chorus, go",
+    "hello": "Cold open, ~8 s: something happens (the story's problem), Hoppy asks the question the story answers, go",
     "learn": "Teach one idea with on-screen cards, wonder question first, questions with pauses",
     "game": "Guessing / quiz game: question, pause, celebrate the answer (3-5 rounds)",
     "song": "Sing-along song: short lines, repeated chorus, the key words of the episode",
@@ -129,6 +129,19 @@ BY_ID = {c["id"]: c for c in CATEGORIES}
 
 def get(cid: str) -> dict:
     return BY_ID.get(cid) or BY_ID["numbers"]
+
+
+def blueprint(cat: dict, minutes: float) -> list[str]:
+    """The category's activities for an episode this long. Up to 5 minutes there is only room for the idea itself:
+    hello, the first part, the song, the next part, goodbye (a story category gets its story's end, not a quiz)."""
+    bp = cat["blueprint"]
+    if minutes > 5.5:
+        return list(bp)
+    main = [k for k in bp if k not in ("hello", "goodbye", "song", "recap")]
+    first = main[0]
+    second = first if first in ("story", "explore") else next(
+        (k for k in main[1:] if k == "story"), next((k for k in main[1:] if k != first), first))
+    return ["hello", first, "song", second, "goodbye"]
 
 
 def for_band(band_id: str) -> list[dict]:

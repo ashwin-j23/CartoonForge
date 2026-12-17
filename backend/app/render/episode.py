@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .. import config
 from ..kids import psychology
@@ -188,6 +188,19 @@ def _burst(W: int, H: int, cx: float, cy: float, base: tuple, rays: int = 14) ->
     return img
 
 
+FRAME = (255, 196, 0)      # the channel's one frame colour: every thumbnail is recognisable next to the others
+
+
+def _frame(img: Image.Image, border: int) -> None:
+    """The same sunny-yellow frame on every thumbnail, whatever the episode's palette."""
+    w = border * 2
+    ImageDraw.Draw(img).rounded_rectangle((w // 2 - 1, w // 2 - 1, img.width - w // 2, img.height - w // 2), radius=w * 2,
+                                          outline=(*FRAME, 255), width=w)
+    edge = Image.new("L", img.size, 255)                                   # the corners outside the rounding
+    ImageDraw.Draw(edge).rounded_rectangle((w // 2 - 1, w // 2 - 1, img.width - w // 2, img.height - w // 2), radius=w * 2, fill=0)
+    img.paste((*FRAME, 255), (0, 0), edge)
+
+
 def thumbnail(script: dict, settings: dict, out: Path, size=(1280, 720)) -> Path:
     """Made to be clicked on a phone in a busy kids' feed (CTR), still honest: what's in the thumbnail is in the video.
     Saturated sunburst background in the episode's palette, BIG sticker-outlined subjects, 1-3 huge words.
@@ -266,6 +279,7 @@ def thumbnail(script: dict, settings: dict, out: Path, size=(1280, 720)) -> Path
     words = (script.get("key_words") or [script.get("title_idea", "")])
     from ..kids.meta import plain_words
     label = plain_words(_thumb_words(script.get("title_idea") or "", words, meta.get("thumb_text", "")))
+    _frame(bg, border)
     if settings.get("_no_words"):           # the dubbed channel: one picture that works in every language
         bg = ImageEnhance.Contrast(bg.convert("RGB")).enhance(1.1)
         bg.save(out, "JPEG", quality=92)

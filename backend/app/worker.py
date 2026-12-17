@@ -1,9 +1,10 @@
 """CLI worker — what the GitHub Actions render farm (or cron on a VPS) runs.
 
-    python -m app.worker tick [budget_s]     # publish due, plan, write, render, analytics, weekly compilation
+    python -m app.worker tick [budget_s]     # publish due, plan, write, render, analytics
     python -m app.worker process <id>        # write + render one episode
     python -m app.worker publish             # publish whatever is due
     python -m app.worker plan [category]     # queue one new episode
+    python -m app.worker compilation [theme] # a long video of the best episodes (theme given: any day)
 """
 from __future__ import annotations
 
@@ -41,6 +42,18 @@ def main(argv: list[str]) -> int:
         print(json.dumps({k: ep.get(k) for k in ("id", "status", "video_url", "error")}, indent=2))
     elif cmd == "publish":
         print(json.dumps(pipeline.publish_due()))
+    elif cmd == "compilation":
+        from . import compilations
+        theme = argv[2] if len(argv) > 2 and argv[2] else None
+        if not theme and not compilations.due():
+            print("No compilation today (Settings: compilations on/off and their days)")
+            return 0
+        try:
+            ep = compilations.make(theme)
+        except ValueError as e:                        # not enough episodes, or one is being made: not a failure
+            pipeline.log(f"No compilation: {e}", "warn")
+            return 0
+        print(json.dumps({k: ep.get(k) for k in ("id", "topic", "duration", "published_at", "youtube")}, indent=2))
     elif cmd == "plan":
         print(json.dumps(pipeline.create(argv[2] if len(argv) > 2 else None), indent=2, default=str))
     else:
