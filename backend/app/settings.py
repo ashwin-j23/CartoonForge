@@ -44,6 +44,7 @@ DEFAULTS: dict = {
     "editions": ["es", "hi", "id", "pt"],  # languages every episode is dubbed into, for the dubbed channel (dubs.py)
     "dub_times": ["07:00", "12:00", "17:00"],      # when dubs go live on the dubbed channel (channel time zone), one per slot
     "dub_days": ["id", "es", "id", "pt", "id", "hi", "id"],   # the dubbed channel's ONE language per weekday, Monday first ([] = mixed)
+    "pipeline_freeze_until": "2027-01-07",  # the Dec 17 recovery plan runs 3 weeks before the daily report suggests pipeline changes
     "dub_focus": "id",                    # every episode is dubbed into this language, plus one other language in turn ("" = all)
     "dub_min_videos": 1,                  # older episodes are dubbed only when a coming day has fewer dubs than this
     "dub_shorts": False,                  # dub Shorts: off (44 of them brought 27 views by 17 Dec; one upload per story)

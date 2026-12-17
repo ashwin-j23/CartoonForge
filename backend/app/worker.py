@@ -5,6 +5,7 @@
     python -m app.worker publish             # publish whatever is due
     python -m app.worker plan [category]     # queue one new episode
     python -m app.worker compilation [theme] # a long video of the best episodes (theme given: any day)
+    python -m app.worker report              # the channel's A-to-Z analysis and ranked actions (read only)
 """
 from __future__ import annotations
 
@@ -54,6 +55,9 @@ def main(argv: list[str]) -> int:
             pipeline.log(f"No compilation: {e}", "warn")
             return 0
         print(json.dumps({k: ep.get(k) for k in ("id", "topic", "duration", "published_at", "youtube")}, indent=2))
+    elif cmd == "report":
+        from .kids import insights
+        print(json.dumps(insights.run(), indent=2, default=str))
     elif cmd == "plan":
         print(json.dumps(pipeline.create(argv[2] if len(argv) > 2 else None), indent=2, default=str))
     else:

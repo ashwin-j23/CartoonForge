@@ -1712,3 +1712,11 @@ a.eps-tr:hover { background: var(--surface-2); }
 .dub-head { margin: 0 0 8px; gap: 8px; flex-wrap: wrap; }
 .hero-sprites.hide { display: none; }
 .eps-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 12px; }
+
+/* Insights → Report */
+.report-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.report-item { border-top: 1px solid var(--border); padding-top: 12px; }
+.report-item:first-child { border-top: 0; padding-top: 0; }
+.report-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.report-item p { margin: 6px 0 0 34px; }
+.report-videos { margin: 6px 0 0 34px; padding-left: 18px; }
